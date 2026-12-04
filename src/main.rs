@@ -3,6 +3,7 @@ mod game;
 mod rank;
 mod register;
 
+use db::SaveError;
 use db::add_player;
 use game::{Game, PlayerPerformance, Role, Team};
 
@@ -36,10 +37,12 @@ async fn main() -> Result<(), sqlx::Error> {
                 );
             }
         }
+        ["save-game", path] => handle_save_game(&pool, path).await,
         _ => {
             println!("Usage:");
             println!("  register <riot_id> [rank] - Register a player with optional rank");
             println!("  list - List all registered players");
+            println!("  save-game <path> - Save a game from a JSON file");
         }
     }
 
@@ -57,6 +60,30 @@ async fn handle_register(pool: &SqlitePool, riot_id: &str, rank: Option<&str>) {
         }
         Err(register::RegisterError::InvalidRiotId(msg)) => {
             println!("Error: Invalid Riot ID - {}", msg);
+        }
+    }
+}
+
+async fn handle_save_game(pool: &SqlitePool, path: &str) {
+    let path = std::path::Path::new(path);
+    let game = match game::load_game(path) {
+        Ok(game) => game,
+        Err(e) => {
+            println!("Error loading game from file: {}", e);
+            return;
+        }
+    };
+
+    match db::save_game(pool, &game).await {
+        Ok(id) => println!("Game saved with ID: {}", id),
+        Err(SaveError::UnknownPlayer(player_name)) => {
+            println!("Error: Unknown player - {}", player_name);
+        }
+        Err(SaveError::Invalid(msg)) => {
+            println!("Error: Invalid game data - {}", msg);
+        }
+        Err(SaveError::Database(e)) => {
+            println!("Error: Database error - {}", e);
         }
     }
 }

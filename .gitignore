@@ -31,3 +31,4 @@ rustc-ice-*.txt
 *.db
 *.db-*
 *.db3
+game.json

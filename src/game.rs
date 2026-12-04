@@ -1,4 +1,8 @@
-#[derive(Debug, Clone, Copy, PartialEq)]
+use std::path;
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub enum Role {
     Top,
     Jungle,
@@ -20,7 +24,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub enum Team {
     Blue,
     Red,
@@ -36,6 +40,8 @@ impl Team {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlayerPerformance {
     pub name: String,
     pub role: Role,
@@ -65,6 +71,8 @@ impl PlayerPerformance {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Game {
     pub performances: Vec<PlayerPerformance>,
     pub winning_team: Team,
@@ -131,6 +139,16 @@ impl Game {
         }
         Ok(())
     }
+}
+
+pub fn parse_game(json: &str) -> Result<Game, String> {
+    serde_json::from_str(json).map_err(|e| format!("Invalid game data: {}", e))
+}
+
+pub fn load_game(path: &std::path::Path) -> Result<Game, String> {
+    let json = std::fs::read_to_string(path)
+        .map_err(|e| format!("Could not read game file {}: {}", path.display(), e))?;
+    parse_game(&json)
 }
 
 #[cfg(test)]
@@ -243,5 +261,123 @@ mod tests {
         assert!((p.kp(20) - 0.5).abs() < 1e-9);
         assert_eq!(p.kp(0), 0.0);
         assert!((p.gold_per_minute(1800) - 500.0).abs() < 1e-9);
+    }
+
+    // Blue kills: 3 + 2 + 4 + 3 + 0 = 12, Red kills: 1 + 1 + 2 + 1 + 0 = 5
+    const SAMPLE_JSON: &str = r#"
+    {
+      "winning_team": "Blue",
+      "duration_seconds": 1800,
+      "played_at": 1795824000,
+      "performances": [
+        {"name": "BlueTop#NA1", "role": "Top", "champion": "Darius", "team": "Blue", "kills": 3, "deaths": 1, "assists": 5, "gold": 12000},
+        {"name": "BlueJungle#NA1", "role": "Jungle", "champion": "Lee Sin", "team": "Blue", "kills": 2, "deaths": 2, "assists": 8, "gold": 11000},
+        {"name": "BlueMid#NA1", "role": "Mid", "champion": "Ahri", "team": "Blue", "kills": 4, "deaths": 0, "assists": 6, "gold": 13000},
+        {"name": "BlueBot#NA1", "role": "Bot", "champion": "Jinx", "team": "Blue", "kills": 3, "deaths": 1, "assists": 7, "gold": 12500},
+        {"name": "BlueSupport#NA1", "role": "Support", "champion": "Lulu", "team": "Blue", "kills": 0, "deaths": 3, "assists": 10, "gold": 8000},
+        {"name": "RedTop#NA1", "role": "Top", "champion": "Garen", "team": "Red", "kills": 1, "deaths": 4, "assists": 0, "gold": 9000},
+        {"name": "RedJungle#NA1", "role": "Jungle", "champion": "Vi", "team": "Red", "kills": 1, "deaths": 5, "assists": 2, "gold": 8500},
+        {"name": "RedMid#NA1", "role": "Mid", "champion": "Zed", "team": "Red", "kills": 2, "deaths": 6, "assists": 1, "gold": 9500},
+        {"name": "RedBot#NA1", "role": "Bot", "champion": "Ashe", "team": "Red", "kills": 1, "deaths": 5, "assists": 1, "gold": 9000},
+        {"name": "RedSupport#NA1", "role": "Support", "champion": "Nami", "team": "Red", "kills": 0, "deaths": 7, "assists": 3, "gold": 6500}
+      ]
+    }"#;
+
+    #[test]
+    fn parses_sample_game() {
+        let game = parse_game(SAMPLE_JSON).unwrap();
+
+        assert_eq!(game.performances.len(), 10);
+        assert_eq!(game.winning_team, Team::Blue);
+        assert_eq!(game.duration_seconds, 1800);
+        assert_eq!(game.played_at, 1795824000);
+        let mid = &game.performances[2];
+        assert_eq!(mid.name, "BlueMid#NA1");
+        assert_eq!(mid.role, Role::Mid);
+        assert_eq!(mid.team, Team::Blue);
+        assert_eq!(mid.champion, "Ahri");
+        assert_eq!(
+            (mid.kills, mid.deaths, mid.assists, mid.gold),
+            (4, 0, 6, 13000)
+        );
+    }
+
+    #[test]
+    fn sample_game_passes_validation() {
+        let game = parse_game(SAMPLE_JSON).unwrap();
+        assert_eq!(game.validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_malformed_json() {
+        let error = parse_game("{ not json").unwrap_err();
+        assert!(
+            error.contains("Invalid game data"),
+            "unexpected error: {}",
+            error
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_team() {
+        let json = SAMPLE_JSON.replace("\"winning_team\": \"Blue\"", "\"winning_team\": \"Green\"");
+        let error = parse_game(&json).unwrap_err();
+        assert!(error.contains("Green"), "unexpected error: {}", error);
+    }
+
+    #[test]
+    fn rejects_unknown_role() {
+        let json = SAMPLE_JSON.replacen("\"role\": \"Top\"", "\"role\": \"Carry\"", 1);
+        let error = parse_game(&json).unwrap_err();
+        assert!(error.contains("Carry"), "unexpected error: {}", error);
+    }
+
+    #[test]
+    fn rejects_missing_field() {
+        let json = SAMPLE_JSON.replace("\"duration_seconds\": 1800,", "");
+        let error = parse_game(&json).unwrap_err();
+        assert!(
+            error.contains("duration_seconds"),
+            "unexpected error: {}",
+            error
+        );
+    }
+
+    #[test]
+    fn rejects_misspelled_field() {
+        let json = SAMPLE_JSON.replacen("\"kills\": 3", "\"killz\": 3", 1);
+        let error = parse_game(&json).unwrap_err();
+        assert!(error.contains("killz"), "unexpected error: {}", error);
+    }
+
+    #[test]
+    fn rejects_negative_numbers() {
+        let json = SAMPLE_JSON.replacen("\"kills\": 3", "\"kills\": -3", 1);
+        assert!(parse_game(&json).is_err());
+    }
+
+    #[test]
+    fn loads_game_from_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.json");
+        std::fs::write(&path, SAMPLE_JSON).unwrap();
+
+        let game = load_game(&path).unwrap();
+
+        assert_eq!(game.performances.len(), 10);
+    }
+
+    #[test]
+    fn reports_missing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing.json");
+
+        let error = load_game(&path).unwrap_err();
+
+        assert!(
+            error.contains("Could not read"),
+            "unexpected error: {}",
+            error
+        );
     }
 }
