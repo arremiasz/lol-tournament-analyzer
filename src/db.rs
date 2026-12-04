@@ -1,3 +1,4 @@
+use crate::game::Game;
 use sqlx::Row;
 use sqlx::sqlite::SqlitePool;
 
@@ -92,6 +93,73 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
     .await?;
 
     Ok(pool)
+}
+
+#[derive(Debug)]
+pub enum SaveError {
+    Invalid(String),
+    UnknownPlayer(String),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for SaveError {
+    fn from(e: sqlx::Error) -> Self {
+        SaveError::Database(e)
+    }
+}
+
+pub async fn save_game(pool: &SqlitePool, game: &Game) -> Result<i64, SaveError> {
+    if let Err(e) = game.validate() {
+        return Err(SaveError::Invalid(e));
+    }
+
+    let mut tx = pool.begin().await?;
+
+    let result = sqlx::query(
+        "INSERT INTO games (duration_seconds, winning_team, played_at)
+         VALUES (?, ?, ?)",
+    )
+    .bind(game.duration_seconds)
+    .bind(format!("{:?}", game.winning_team))
+    .bind(game.played_at)
+    .execute(&mut *tx)
+    .await?;
+
+    let game_id = result.last_insert_rowid();
+
+    for performance in &game.performances {
+        let player_id: i64 = match sqlx::query("SELECT id FROM players WHERE riot_id = ?")
+            .bind(&performance.name)
+            .fetch_optional(&mut *tx)
+            .await?
+        {
+            Some(row) => row.try_get("id")?,
+            None => {
+                return Err(SaveError::UnknownPlayer(performance.name.clone()));
+            }
+        };
+
+        sqlx::query(
+            "INSERT INTO game_players
+             (game_id, player_id, team, role, champion, kills, deaths, assists, gold)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(game_id)
+        .bind(player_id)
+        .bind(format!("{:?}", performance.team))
+        .bind(format!("{:?}", performance.role))
+        .bind(&performance.champion)
+        .bind(performance.kills as i64)
+        .bind(performance.deaths as i64)
+        .bind(performance.assists as i64)
+        .bind(performance.gold as i64)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await.map_err(SaveError::Database)?;
+
+    Ok(game_id)
 }
 
 #[cfg(test)]
@@ -252,5 +320,191 @@ mod tests {
 
         let result = insert_game_player(&pool, game_id, third, "Blue", "Mid").await;
         assert_db_error(result, "UNIQUE constraint failed");
+    }
+
+    use crate::game::{Game, PlayerPerformance, Role, Team};
+
+    const ROLES: [Role; 5] = [Role::Top, Role::Jungle, Role::Mid, Role::Bot, Role::Support];
+
+    // Blue players first (indexes 0-4), then Red (5-9)
+    fn sample_game() -> Game {
+        let mut performances = Vec::new();
+        for team in [Team::Blue, Team::Red] {
+            for role in ROLES {
+                performances.push(PlayerPerformance {
+                    name: format!("{:?} {:?}", team, role),
+                    role,
+                    champion: "Ahri".to_string(),
+                    team,
+                    kills: 0,
+                    deaths: 0,
+                    assists: 0,
+                    gold: 10000,
+                });
+            }
+        }
+        Game {
+            performances,
+            winning_team: Team::Red,
+            duration_seconds: 1800,
+            played_at: 1795824000,
+        }
+    }
+
+    // Registers a player for every performance except the last `skip_last`
+    async fn register_players(pool: &SqlitePool, game: &Game, skip_last: usize) {
+        let count = game.performances.len() - skip_last;
+        for p in &game.performances[..count] {
+            add_player(pool, &p.name, None).await.unwrap();
+        }
+    }
+
+    async fn count_rows(pool: &SqlitePool, table: &str) -> i64 {
+        let query = match table {
+            "games" => "SELECT COUNT(*) AS n FROM games",
+            "game_players" => "SELECT COUNT(*) AS n FROM game_players",
+            _ => panic!("unknown table: {}", table),
+        };
+        sqlx::query(query)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+            .try_get("n")
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn saves_game_and_all_performances() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 0).await;
+
+        let game_id = save_game(&pool, &game).await.unwrap();
+
+        assert_eq!(count_rows(&pool, "games").await, 1);
+        assert_eq!(count_rows(&pool, "game_players").await, 10);
+        let saved: i64 = sqlx::query("SELECT id FROM games")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .try_get("id")
+            .unwrap();
+        assert_eq!(saved, game_id);
+    }
+
+    #[tokio::test]
+    async fn stores_game_and_performance_values() {
+        let (_dir, pool) = test_db().await;
+        let mut game = sample_game();
+        // Give Red's Mid some stats
+        game.performances[7].kills = 5;
+        game.performances[7].deaths = 2;
+        game.performances[7].assists = 0;
+        game.performances[7].gold = 14321;
+        game.performances[7].champion = "Zed".to_string();
+        register_players(&pool, &game, 0).await;
+
+        let game_id = save_game(&pool, &game).await.unwrap();
+
+        let row =
+            sqlx::query("SELECT duration_seconds, winning_team, played_at FROM games WHERE id = ?")
+                .bind(game_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(row.try_get::<i64, _>("duration_seconds").unwrap(), 1800);
+        assert_eq!(row.try_get::<String, _>("winning_team").unwrap(), "Red");
+        assert_eq!(row.try_get::<i64, _>("played_at").unwrap(), 1795824000);
+
+        let row = sqlx::query(
+            "SELECT gp.team, gp.role, gp.champion, gp.kills, gp.deaths, gp.assists, gp.gold
+             FROM game_players gp JOIN players p ON p.id = gp.player_id
+             WHERE gp.game_id = ? AND p.riot_id = 'Red Mid'",
+        )
+        .bind(game_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row.try_get::<String, _>("team").unwrap(), "Red");
+        assert_eq!(row.try_get::<String, _>("role").unwrap(), "Mid");
+        assert_eq!(row.try_get::<String, _>("champion").unwrap(), "Zed");
+        assert_eq!(row.try_get::<i64, _>("kills").unwrap(), 5);
+        assert_eq!(row.try_get::<i64, _>("deaths").unwrap(), 2);
+        assert_eq!(row.try_get::<i64, _>("assists").unwrap(), 0);
+        assert_eq!(row.try_get::<i64, _>("gold").unwrap(), 14321);
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_game_without_saving() {
+        let (_dir, pool) = test_db().await;
+        let mut game = sample_game();
+        game.duration_seconds = 0;
+        register_players(&pool, &game, 0).await;
+
+        let result = save_game(&pool, &game).await;
+
+        assert!(matches!(result, Err(SaveError::Invalid(_))));
+        assert_eq!(count_rows(&pool, "games").await, 0);
+        assert_eq!(count_rows(&pool, "game_players").await, 0);
+    }
+
+    #[tokio::test]
+    async fn unknown_player_saves_nothing() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        // The last performance has no registered player, so the failure happens
+        // after the game row and nine performances were already inserted
+        register_players(&pool, &game, 1).await;
+
+        let result = save_game(&pool, &game).await;
+
+        match result {
+            Err(SaveError::UnknownPlayer(name)) => assert_eq!(name, "Red Support"),
+            other => panic!("expected UnknownPlayer, got {:?}", other),
+        }
+        assert_eq!(count_rows(&pool, "games").await, 0);
+        assert_eq!(count_rows(&pool, "game_players").await, 0);
+    }
+
+    #[tokio::test]
+    async fn player_lookup_ignores_capitalization() {
+        let (_dir, pool) = test_db().await;
+        let mut game = sample_game();
+        register_players(&pool, &game, 0).await;
+        game.performances[0].name = "BLUE TOP".to_string();
+
+        save_game(&pool, &game).await.unwrap();
+
+        assert_eq!(count_rows(&pool, "game_players").await, 10);
+    }
+
+    #[tokio::test]
+    async fn same_player_twice_with_different_capitalization_saves_nothing() {
+        let (_dir, pool) = test_db().await;
+        let mut game = sample_game();
+        register_players(&pool, &game, 0).await;
+        // Validation compares names exactly, so this passes it, but both names
+        // point to the same player and the database rejects the second row
+        game.performances[1].name = "blue top".to_string();
+
+        let result = save_game(&pool, &game).await;
+
+        assert!(matches!(result, Err(SaveError::Database(_))));
+        assert_eq!(count_rows(&pool, "games").await, 0);
+        assert_eq!(count_rows(&pool, "game_players").await, 0);
+    }
+
+    #[tokio::test]
+    async fn saving_two_games_keeps_both() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 0).await;
+
+        let first = save_game(&pool, &game).await.unwrap();
+        let second = save_game(&pool, &game).await.unwrap();
+
+        assert_ne!(first, second);
+        assert_eq!(count_rows(&pool, "games").await, 2);
+        assert_eq!(count_rows(&pool, "game_players").await, 20);
     }
 }

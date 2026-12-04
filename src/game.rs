@@ -7,10 +7,33 @@ pub enum Role {
     Support,
 }
 
+impl Role {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "top" => Some(Role::Top),
+            "jungle" => Some(Role::Jungle),
+            "mid" => Some(Role::Mid),
+            "bot" => Some(Role::Bot),
+            "support" => Some(Role::Support),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Team {
     Blue,
     Red,
+}
+
+impl Team {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "blue" => Some(Team::Blue),
+            "red" => Some(Team::Red),
+            _ => None,
+        }
+    }
 }
 
 pub struct PlayerPerformance {
@@ -46,6 +69,7 @@ pub struct Game {
     pub performances: Vec<PlayerPerformance>,
     pub winning_team: Team,
     pub duration_seconds: u32,
+    pub played_at: i64,
 }
 
 impl Game {
@@ -139,6 +163,7 @@ mod tests {
             performances,
             winning_team: Team::Blue,
             duration_seconds: 1800,
+            played_at: 1795824000,
         }
     }
 
