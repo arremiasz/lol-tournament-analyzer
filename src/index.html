@@ -427,7 +427,7 @@ async function renderReview(gameId) {
         const r = await api("/api/games/" + encodeURIComponent(gameId) + "/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
         if (seq !== checkSeq) return;
         if (!r.ok) { live.replaceChildren(msg("bad", r.error)); confirmBtn.disabled = true; }
-        else live.replaceChildren(r.warnings.length ? r.warnings.map(w => msg("warn", w)) : msg("good", "All checks pass."));
+        else put(live, r.warnings.length ? r.warnings.map(w => msg("warn", w)) : msg("good", "All checks pass."));
       } catch (e) { if (seq === checkSeq) live.replaceChildren(msg("bad", e.message)); }
     }, 250);
   }
