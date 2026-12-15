@@ -5,6 +5,7 @@ mod import;
 mod rank;
 mod register;
 mod score;
+mod stats;
 
 use db::SaveError;
 use db::add_player;

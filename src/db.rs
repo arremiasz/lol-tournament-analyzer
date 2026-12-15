@@ -1,5 +1,7 @@
 use crate::game::Game;
+use crate::game::Team as TeamSide;
 use crate::import::ImportedGame;
+use crate::stats::{GameStats, StatsError, check_stats};
 use sqlx::Row;
 use sqlx::sqlite::SqlitePool;
 
@@ -225,6 +227,68 @@ pub async fn import_game(pool: &SqlitePool, game: &ImportedGame) -> Result<i64, 
     tx.commit().await.map_err(SaveError::Database)?;
 
     Ok(game_id)
+}
+
+pub async fn apply_stats(
+    pool: &SqlitePool,
+    bot_game_id: &str,
+    stats: &GameStats,
+) -> Result<Vec<String>, StatsError> {
+    let game_id: i64 = match sqlx::query("SELECT id FROM games WHERE bot_game_id = ?")
+        .bind(bot_game_id)
+        .fetch_optional(pool)
+        .await?
+    {
+        Some(row) => row.try_get("id")?,
+        None => return Err(StatsError::UnknownGame(bot_game_id.to_string())),
+    };
+
+    let rows = sqlx::query("SELECT player_id, team FROM game_players WHERE game_id = ?")
+        .bind(game_id)
+        .fetch_all(pool)
+        .await?;
+    let mut roster = Vec::new();
+    for row in rows {
+        let player_id: i64 = row.try_get("player_id")?;
+        let team: String = row.try_get("team")?;
+        let side = match team.as_str() {
+            "Blue" => TeamSide::Blue,
+            "Red" => TeamSide::Red,
+            other => {
+                return Err(StatsError::Invalid(format!(
+                    "Stored team {:?} is not Blue or Red.",
+                    other
+                )));
+            }
+        };
+        roster.push((player_id, side));
+    }
+
+    let warnings = check_stats(stats, &roster).map_err(StatsError::Invalid)?;
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("UPDATE games SET duration_seconds = ? WHERE id = ?")
+        .bind(stats.duration_seconds)
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await?;
+    for row in &stats.rows {
+        sqlx::query(
+            "UPDATE game_players SET champion = ?, kills = ?, deaths = ?, assists = ?, gold = ?
+             WHERE game_id = ? AND player_id = ?",
+        )
+        .bind(row.champion.trim())
+        .bind(row.kills)
+        .bind(row.deaths)
+        .bind(row.assists)
+        .bind(row.gold)
+        .bind(game_id)
+        .bind(row.player_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(warnings)
 }
 
 #[derive(Debug, PartialEq)]
@@ -1168,5 +1232,221 @@ mod tests {
         let row = stats_for(&stats, &first.name);
         assert_eq!(row.games, 2);
         assert_eq!(row.kills, first.kills as i64); // only the hand-saved game has kills
+    }
+
+    // --- applying stats to an imported game ---
+
+    use crate::stats::{StatsRow, TeamTotals};
+
+    // Blue kills 15, deaths 15, assists 35; Red kills 15, deaths 15, assists 35.
+    fn valid_stats(ids: &[i64]) -> GameStats {
+        let rows = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| StatsRow {
+                player_id: *id,
+                champion: format!("Champ{}", i),
+                kills: [3, 2, 4, 1, 5][i % 5],
+                deaths: 3,
+                assists: [5, 6, 7, 8, 9][i % 5],
+                gold: 10_000 + i as i64 * 100,
+            })
+            .collect();
+        GameStats {
+            duration_seconds: 1843,
+            rows,
+            totals: vec![],
+        }
+    }
+
+    async fn imported(pool: &SqlitePool) -> Vec<i64> {
+        let ids = ten_player_ids(pool).await;
+        import_game(pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
+        ids
+    }
+
+    #[tokio::test]
+    async fn apply_stats_fills_in_the_game() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+
+        let warnings = apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
+
+        assert!(warnings.is_empty(), "unexpected warnings: {:?}", warnings);
+        let duration: i64 =
+            sqlx::query("SELECT duration_seconds FROM games WHERE bot_game_id = 'bot-1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                .try_get("duration_seconds")
+                .unwrap();
+        assert_eq!(duration, 1843);
+        let row = sqlx::query(
+            "SELECT champion, kills, deaths, assists, gold FROM game_players WHERE player_id = ?",
+        )
+        .bind(ids[0])
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row.try_get::<String, _>("champion").unwrap(), "Champ0");
+        assert_eq!(row.try_get::<i64, _>("kills").unwrap(), 3);
+        assert_eq!(row.try_get::<i64, _>("deaths").unwrap(), 3);
+        assert_eq!(row.try_get::<i64, _>("assists").unwrap(), 5);
+        assert_eq!(row.try_get::<i64, _>("gold").unwrap(), 10_000);
+    }
+
+    #[tokio::test]
+    async fn applied_stats_show_up_in_player_stats() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+        apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
+
+        let stats = player_stats(&pool).await.unwrap();
+
+        let first = stats_for(&stats, &riot_id_of(&pool, ids[0]).await);
+        assert_eq!((first.kills, first.deaths, first.assists), (3, 3, 5));
+    }
+
+    #[tokio::test]
+    async fn apply_stats_keeps_the_teams_and_roles_from_the_import() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+        apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
+
+        let row =
+            sqlx::query("SELECT team, role, mmr_before FROM game_players WHERE player_id = ?")
+                .bind(ids[8]) // the fourth Red player: Red Bot
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(row.try_get::<String, _>("team").unwrap(), "Red");
+        assert_eq!(row.try_get::<String, _>("role").unwrap(), "Bot");
+        assert_eq!(
+            row.try_get::<Option<i64>, _>("mmr_before").unwrap(),
+            Some(834)
+        );
+    }
+
+    #[tokio::test]
+    async fn apply_stats_to_an_unknown_game_fails() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+
+        let result = apply_stats(&pool, "nope", &valid_stats(&ids)).await;
+
+        assert!(
+            matches!(result, Err(StatsError::UnknownGame(_))),
+            "got {:?}",
+            result
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_stats_change_nothing() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+        let mut stats = valid_stats(&ids);
+        stats.rows[9].champion = "  ".to_string();
+
+        let result = apply_stats(&pool, "bot-1", &stats).await;
+
+        assert!(
+            matches!(result, Err(StatsError::Invalid(_))),
+            "got {:?}",
+            result
+        );
+        let row = sqlx::query("SELECT duration_seconds FROM games WHERE bot_game_id = 'bot-1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            row.try_get::<Option<i64>, _>("duration_seconds").unwrap(),
+            None
+        );
+        let kills = sqlx::query("SELECT kills FROM game_players WHERE player_id = ?")
+            .bind(ids[0])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kills.try_get::<Option<i64>, _>("kills").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn applying_stats_again_replaces_the_old_values() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+        apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
+        let mut fixed = valid_stats(&ids);
+        fixed.duration_seconds = 2000;
+        fixed.rows[0].champion = "Fixed".to_string();
+
+        apply_stats(&pool, "bot-1", &fixed).await.unwrap();
+
+        let row = sqlx::query("SELECT champion FROM game_players WHERE player_id = ?")
+            .bind(ids[0])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(row.try_get::<String, _>("champion").unwrap(), "Fixed");
+        let duration =
+            sqlx::query("SELECT duration_seconds FROM games WHERE bot_game_id = 'bot-1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            duration.try_get::<i64, _>("duration_seconds").unwrap(),
+            2000
+        );
+        assert_eq!(count_rows(&pool, "game_players").await, 10);
+    }
+
+    #[tokio::test]
+    async fn warnings_are_returned_but_the_stats_are_still_saved() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+        let mut stats = valid_stats(&ids);
+        stats.rows[5].deaths += 10; // Red dies far more often than Blue's kills explain
+
+        let warnings = apply_stats(&pool, "bot-1", &stats).await.unwrap();
+
+        assert!(!warnings.is_empty());
+        let kills = sqlx::query("SELECT kills FROM game_players WHERE player_id = ?")
+            .bind(ids[0])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kills.try_get::<Option<i64>, _>("kills").unwrap(), Some(3));
+    }
+
+    #[tokio::test]
+    async fn scoreboard_totals_are_checked_before_saving() {
+        let (_dir, pool) = test_db().await;
+        let ids = imported(&pool).await;
+        let mut stats = valid_stats(&ids);
+        stats.totals = vec![TeamTotals {
+            team: TeamSide::Blue,
+            kills: 99,
+            deaths: 15,
+            assists: 35,
+            gold: 51_000,
+        }];
+
+        let result = apply_stats(&pool, "bot-1", &stats).await;
+
+        assert!(
+            matches!(result, Err(StatsError::Invalid(_))),
+            "got {:?}",
+            result
+        );
     }
 }
