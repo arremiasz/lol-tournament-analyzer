@@ -191,8 +191,9 @@ impl VisionClient {
     }
 
     pub async fn read_screenshot(&self, image: &[u8]) -> Result<ScreenReading, VisionError> {
-        let media_type = media_type_of(image)
-            .ok_or_else(|| VisionError::Parse("the file is not a PNG, JPEG or WebP image".into()))?;
+        let media_type = media_type_of(image).ok_or_else(|| {
+            VisionError::Parse("the file is not a PNG, JPEG or WebP image".into())
+        })?;
         let body = build_request(&self.model, media_type, image);
         let response = self
             .http
@@ -286,7 +287,11 @@ pub fn review(reading: &ScreenReading, roster: &[RosterPlayer]) -> Review {
                     .iter()
                     .filter(|r| !wanted.is_empty() && simple(game_name(&r.riot_id)) == wanted)
                     .collect();
-                if hits.len() == 1 { Some(hits[0].player_id) } else { None }
+                if hits.len() == 1 {
+                    Some(hits[0].player_id)
+                } else {
+                    None
+                }
             })
             .collect();
         matched.push(ids);
@@ -305,11 +310,24 @@ pub fn review(reading: &ScreenReading, roster: &[RosterPlayer]) -> Review {
     }
 
     // 2. which side is each screenshot team?
-    let side_of = |player_id: i64| roster.iter().find(|r| r.player_id == player_id).map(|r| r.team);
+    let side_of = |player_id: i64| {
+        roster
+            .iter()
+            .find(|r| r.player_id == player_id)
+            .map(|r| r.team)
+    };
     let mut sides: Vec<Option<Team>> = Vec::new();
     for ids in &matched {
-        let blue = ids.iter().flatten().filter(|id| side_of(**id) == Some(Team::Blue)).count();
-        let red = ids.iter().flatten().filter(|id| side_of(**id) == Some(Team::Red)).count();
+        let blue = ids
+            .iter()
+            .flatten()
+            .filter(|id| side_of(**id) == Some(Team::Blue))
+            .count();
+        let red = ids
+            .iter()
+            .flatten()
+            .filter(|id| side_of(**id) == Some(Team::Red))
+            .count();
         sides.push(match blue.cmp(&red) {
             std::cmp::Ordering::Greater => Some(Team::Blue),
             std::cmp::Ordering::Less => Some(Team::Red),
@@ -318,7 +336,9 @@ pub fn review(reading: &ScreenReading, roster: &[RosterPlayer]) -> Review {
     }
     // two screenshot teams cannot be the same side
     if sides.len() == 2 && sides[0].is_some() && sides[0] == sides[1] {
-        notes.push("Both scoreboard teams look like the same side. Check the player names.".to_string());
+        notes.push(
+            "Both scoreboard teams look like the same side. Check the player names.".to_string(),
+        );
         sides = vec![None, None];
     }
     // if one is known, the other is the opposite
@@ -359,7 +379,10 @@ pub fn review(reading: &ScreenReading, roster: &[RosterPlayer]) -> Review {
     for (i, team) in reading.teams.iter().enumerate() {
         for (k, p) in team.players.iter().enumerate() {
             if matched[i][k].is_none() {
-                notes.push(format!("Could not match {:?} to a player in this game.", p.name));
+                notes.push(format!(
+                    "Could not match {:?} to a player in this game.",
+                    p.name
+                ));
             }
             rows.push(ReviewRow {
                 screen_name: p.name.clone(),
@@ -374,15 +397,28 @@ pub fn review(reading: &ScreenReading, roster: &[RosterPlayer]) -> Review {
         if let (Some(side), Some(t)) = (sides.get(i).copied().flatten(), &team.totals) {
             totals.push((
                 side,
-                ScreenTotals { kills: t.kills, deaths: t.deaths, assists: t.assists, gold: t.gold },
+                ScreenTotals {
+                    kills: t.kills,
+                    deaths: t.deaths,
+                    assists: t.assists,
+                    gold: t.gold,
+                },
             ));
         }
     }
     if reading.teams.len() != 2 {
-        notes.push(format!("Expected 2 teams, the model found {}.", reading.teams.len()));
+        notes.push(format!(
+            "Expected 2 teams, the model found {}.",
+            reading.teams.len()
+        ));
     }
 
-    Review { duration_seconds, rows, totals, notes }
+    Review {
+        duration_seconds,
+        rows,
+        totals,
+        notes,
+    }
 }
 
 fn opposite(team: Team) -> Team {
@@ -469,13 +505,23 @@ mod tests {
 
     fn team(names: [&str; 5]) -> ScreenTeam {
         ScreenTeam {
-            totals: Some(ScreenTotals { kills: Some(10), deaths: Some(12), assists: Some(20), gold: Some(60_000) }),
-            players: names.iter().map(|n| player(n, "Ahri", 2, 2, 4, 12_000)).collect(),
+            totals: Some(ScreenTotals {
+                kills: Some(10),
+                deaths: Some(12),
+                assists: Some(20),
+                gold: Some(60_000),
+            }),
+            players: names
+                .iter()
+                .map(|n| player(n, "Ahri", 2, 2, 4, 12_000))
+                .collect(),
         }
     }
 
     fn roster() -> Vec<RosterPlayer> {
-        let names = ["Ann", "Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo"];
+        let names = [
+            "Ann", "Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo",
+        ];
         names
             .iter()
             .enumerate()
@@ -488,7 +534,10 @@ mod tests {
     }
 
     fn reading(first: [&str; 5], second: [&str; 5]) -> ScreenReading {
-        ScreenReading { duration: "30:43".to_string(), teams: vec![team(first), team(second)] }
+        ScreenReading {
+            duration: "30:43".to_string(),
+            teams: vec![team(first), team(second)],
+        }
     }
 
     // --- duration ---
@@ -506,7 +555,9 @@ mod tests {
 
     #[test]
     fn bad_durations_are_rejected() {
-        for bad in ["", "abc", "30", "12:75", "-1:30", "0:00", "1:2:3:4", "30:4x"] {
+        for bad in [
+            "", "abc", "30", "12:75", "-1:30", "0:00", "1:2:3:4", "30:4x",
+        ] {
             assert!(parse_duration(bad).is_err(), "{:?} should fail", bad);
         }
     }
@@ -527,7 +578,10 @@ mod tests {
         assert_eq!(r.teams[0].totals.as_ref().unwrap().gold, Some(62225));
         assert_eq!(r.teams[0].players[0].name, "Ann");
         assert!(r.teams[1].totals.is_none());
-        assert_eq!(r.teams[1].players[0].kills, None, "unreadable numbers stay empty");
+        assert_eq!(
+            r.teams[1].players[0].kills, None,
+            "unreadable numbers stay empty"
+        );
     }
 
     #[test]
@@ -553,7 +607,8 @@ mod tests {
 
     #[test]
     fn finds_the_text_in_an_api_response() {
-        let body = r#"{"id":"x","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn"}"#;
+        let body =
+            r#"{"id":"x","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn"}"#;
         assert_eq!(reply_text(body).unwrap(), "hello");
         assert!(reply_text(r#"{"content":[]}"#).is_err());
         assert!(reply_text("not json").is_err());
@@ -563,7 +618,10 @@ mod tests {
 
     #[test]
     fn detects_image_types_from_the_bytes() {
-        assert_eq!(media_type_of(&[0x89, b'P', b'N', b'G', 0, 0]), Some("image/png"));
+        assert_eq!(
+            media_type_of(&[0x89, b'P', b'N', b'G', 0, 0]),
+            Some("image/png")
+        );
         assert_eq!(media_type_of(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
         assert_eq!(media_type_of(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
         assert_eq!(media_type_of(b"GIF89a......"), None);
@@ -586,7 +644,10 @@ mod tests {
 
     #[test]
     fn matches_players_by_name_ignoring_case_and_spaces() {
-        let r = reading(["ann", "BOB", "c y", "Di", "Ed"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let r = reading(
+            ["ann", "BOB", "c y", "Di", "Ed"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         let rev = review(&r, &roster());
         let ids: Vec<Option<i64>> = rev.rows.iter().map(|r| r.player_id).collect();
         assert_eq!(ids, (1..=10).map(Some).collect::<Vec<_>>());
@@ -596,11 +657,18 @@ mod tests {
     #[test]
     fn the_order_of_the_scoreboard_teams_does_not_matter() {
         // red team shown first
-        let r = reading(["Flo", "Gus", "Hal", "Ivy", "Jo"], ["Ann", "Bob", "Cy", "Di", "Ed"]);
+        let r = reading(
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+            ["Ann", "Bob", "Cy", "Di", "Ed"],
+        );
         let rev = review(&r, &roster());
         assert_eq!(rev.rows[0].player_id, Some(6));
         assert_eq!(rev.totals.len(), 2);
-        assert_eq!(rev.totals[0].0, Team::Red, "the first shown team is the red side");
+        assert_eq!(
+            rev.totals[0].0,
+            Team::Red,
+            "the first shown team is the red side"
+        );
         assert_eq!(rev.totals[1].0, Team::Blue);
     }
 
@@ -608,33 +676,55 @@ mod tests {
     fn special_characters_in_names_are_matched() {
         let mut roster = roster();
         roster[0].riot_id = "丶Kēvin#NA1".to_string();
-        let r = reading(["丶Kēvin", "Bob", "Cy", "Di", "Ed"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let r = reading(
+            ["丶Kēvin", "Bob", "Cy", "Di", "Ed"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         let rev = review(&r, &roster);
         assert_eq!(rev.rows[0].player_id, Some(1));
     }
 
     #[test]
     fn one_misread_name_is_matched_by_elimination_with_a_note() {
-        let r = reading(["Ann", "Bob", "Cy", "Di", "Edd"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let r = reading(
+            ["Ann", "Bob", "Cy", "Di", "Edd"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         let rev = review(&r, &roster());
         assert_eq!(rev.rows[4].player_id, Some(5));
-        assert!(rev.notes.iter().any(|n| n.contains("elimination") && n.contains("Edd")));
+        assert!(
+            rev.notes
+                .iter()
+                .any(|n| n.contains("elimination") && n.contains("Edd"))
+        );
     }
 
     #[test]
     fn two_misread_names_on_a_team_are_left_for_the_person() {
-        let r = reading(["Ann", "Bob", "Cy", "Dx", "Ex"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let r = reading(
+            ["Ann", "Bob", "Cy", "Dx", "Ex"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         let rev = review(&r, &roster());
         assert_eq!(rev.rows[3].player_id, None);
         assert_eq!(rev.rows[4].player_id, None);
-        assert_eq!(rev.notes.iter().filter(|n| n.contains("Could not match")).count(), 2);
+        assert_eq!(
+            rev.notes
+                .iter()
+                .filter(|n| n.contains("Could not match"))
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn a_name_that_matches_two_players_is_not_guessed() {
         let mut roster = roster();
         roster[1].riot_id = "Ann#EUW".to_string(); // two Anns
-        let r = reading(["Ann", "Bob", "Cy", "Di", "Ed"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let r = reading(
+            ["Ann", "Bob", "Cy", "Di", "Ed"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         let rev = review(&r, &roster);
         assert_eq!(rev.rows[0].player_id, None);
     }
@@ -642,7 +732,10 @@ mod tests {
     #[test]
     fn a_player_cannot_be_matched_twice() {
         // the model read two rows as "Ann"; the elimination step must not hand Ann out again
-        let r = reading(["Ann", "Ann", "Cy", "Di", "Ed"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let r = reading(
+            ["Ann", "Ann", "Cy", "Di", "Ed"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         let rev = review(&r, &roster());
         let ann_rows = rev.rows.iter().filter(|r| r.player_id == Some(1)).count();
         assert!(ann_rows <= 1, "player 1 was matched {} times", ann_rows);
@@ -653,15 +746,24 @@ mod tests {
     #[test]
     fn both_teams_on_the_same_side_is_flagged() {
         // three blue players on one scoreboard team, the other two blue players on the other
-        let r = reading(["Ann", "Bob", "Cy", "X1", "X2"], ["Di", "Ed", "Y1", "Y2", "Y3"]);
+        let r = reading(
+            ["Ann", "Bob", "Cy", "X1", "X2"],
+            ["Di", "Ed", "Y1", "Y2", "Y3"],
+        );
         let rev = review(&r, &roster());
         assert!(rev.notes.iter().any(|n| n.contains("same side")));
-        assert!(rev.totals.is_empty(), "totals are not used when the sides are unclear");
+        assert!(
+            rev.totals.is_empty(),
+            "totals are not used when the sides are unclear"
+        );
     }
 
     #[test]
     fn a_bad_duration_becomes_a_note_not_a_failure() {
-        let mut r = reading(["Ann", "Bob", "Cy", "Di", "Ed"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let mut r = reading(
+            ["Ann", "Bob", "Cy", "Di", "Ed"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         r.duration = "??".to_string();
         let rev = review(&r, &roster());
         assert_eq!(rev.duration_seconds, None);
@@ -670,7 +772,10 @@ mod tests {
 
     #[test]
     fn rows_keep_the_numbers_including_unreadable_ones() {
-        let mut r = reading(["Ann", "Bob", "Cy", "Di", "Ed"], ["Flo", "Gus", "Hal", "Ivy", "Jo"]);
+        let mut r = reading(
+            ["Ann", "Bob", "Cy", "Di", "Ed"],
+            ["Flo", "Gus", "Hal", "Ivy", "Jo"],
+        );
         r.teams[0].players[0].gold = None;
         let rev = review(&r, &roster());
         assert_eq!(rev.rows[0].gold, None);

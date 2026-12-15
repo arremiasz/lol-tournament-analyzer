@@ -31,7 +31,9 @@ pub async fn import_matches(
         let plan = match plan_import(&game, &players) {
             Ok(plan) => plan,
             Err(error) => {
-                summary.lines.push(format!("SKIPPED {}: {}", game.game_id, error));
+                summary
+                    .lines
+                    .push(format!("SKIPPED {}: {}", game.game_id, error));
                 summary.skipped += 1;
                 continue;
             }
@@ -42,11 +44,15 @@ pub async fn import_matches(
                 summary.imported += 1;
             }
             Err(SaveError::DuplicateGame(_)) => {
-                summary.lines.push(format!("already imported {}", game.game_id));
+                summary
+                    .lines
+                    .push(format!("already imported {}", game.game_id));
                 summary.already_there += 1;
             }
             Err(error) => {
-                summary.lines.push(format!("SKIPPED {}: {:?}", game.game_id, error));
+                summary
+                    .lines
+                    .push(format!("SKIPPED {}: {:?}", game.game_id, error));
                 summary.skipped += 1;
             }
         }
@@ -62,7 +68,9 @@ mod tests {
 
     async fn test_db() -> (TempDir, SqlitePool) {
         let dir = TempDir::new().unwrap();
-        let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
+        let pool = db::connect(dir.path().join("t.db").to_str().unwrap())
+            .await
+            .unwrap();
         (dir, pool)
     }
 
@@ -80,7 +88,12 @@ mod tests {
             .enumerate()
             .map(|(i, r)| player_json(first_user + i as i64, r))
             .collect();
-        format!(r#"{{"team":"{}","result":"{}","players":[{}]}}"#, team, result, players.join(","))
+        format!(
+            r#"{{"team":"{}","result":"{}","players":[{}]}}"#,
+            team,
+            result,
+            players.join(",")
+        )
     }
 
     fn match_json(game_id: &str, time: &str, season: &str) -> String {
@@ -95,16 +108,25 @@ mod tests {
     }
 
     fn matches(items: &[String]) -> Vec<BotMatch> {
-        let body = format!(r#"{{"items":[{}],"total":{},"limit":25,"offset":0}}"#, items.join(","), items.len());
+        let body = format!(
+            r#"{{"items":[{}],"total":{},"limit":25,"offset":0}}"#,
+            items.join(","),
+            items.len()
+        );
         parse_matches(&body).unwrap().items
     }
 
     async fn register_ten(pool: &SqlitePool) {
         for i in 0..10i64 {
             let discord = (100000000000000001i64 + i).to_string();
-            db::add_player(pool, &format!("P{}#NA1", 100000000000000001i64 + i), None, Some(&discord))
-                .await
-                .unwrap();
+            db::add_player(
+                pool,
+                &format!("P{}#NA1", 100000000000000001i64 + i),
+                None,
+                Some(&discord),
+            )
+            .await
+            .unwrap();
         }
     }
 
@@ -116,7 +138,10 @@ mod tests {
 
         let summary = import_matches(&pool, list, Some(1)).await.unwrap();
 
-        assert_eq!((summary.imported, summary.already_there, summary.skipped), (1, 0, 0));
+        assert_eq!(
+            (summary.imported, summary.already_there, summary.skipped),
+            (1, 0, 0)
+        );
         assert_eq!(db::list_games(&pool).await.unwrap().len(), 1);
     }
 
@@ -126,8 +151,12 @@ mod tests {
         register_ten(&pool).await;
         let item = match_json("aaaa1111", "2026-12-13T03:44:06", "1");
 
-        import_matches(&pool, matches(&[item.clone()]), Some(1)).await.unwrap();
-        let second = import_matches(&pool, matches(&[item]), Some(1)).await.unwrap();
+        import_matches(&pool, matches(&[item.clone()]), Some(1))
+            .await
+            .unwrap();
+        let second = import_matches(&pool, matches(&[item]), Some(1))
+            .await
+            .unwrap();
 
         assert_eq!((second.imported, second.already_there), (0, 1));
         assert_eq!(db::list_games(&pool).await.unwrap().len(), 1);
@@ -179,7 +208,12 @@ mod tests {
         let summary = import_matches(&pool, list, Some(1)).await.unwrap();
 
         assert_eq!((summary.imported, summary.skipped), (2, 1));
-        assert!(summary.lines.iter().any(|l| l.starts_with("SKIPPED bbbb2222")));
+        assert!(
+            summary
+                .lines
+                .iter()
+                .any(|l| l.starts_with("SKIPPED bbbb2222"))
+        );
     }
 
     #[tokio::test]

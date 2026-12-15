@@ -46,7 +46,11 @@ struct Metrics {
 fn metrics(row: &PerfRow, team_kills: i64) -> Metrics {
     let involved = (row.kills + row.assists) as f64;
     let kda = (involved / row.deaths.max(1) as f64).min(KDA_CAP);
-    let kp = if team_kills > 0 { involved / team_kills as f64 } else { 0.0 };
+    let kp = if team_kills > 0 {
+        involved / team_kills as f64
+    } else {
+        0.0
+    };
     let gpm = row.gold as f64 / (row.duration_seconds as f64 / 60.0);
     Metrics { kda, kp, gpm }
 }
@@ -59,12 +63,19 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
     // team kills per (game, team)
     let mut team_kills: HashMap<(i64, &str), i64> = HashMap::new();
     for row in rows {
-        *team_kills.entry((row.game_id, row.team.as_str())).or_default() += row.kills;
+        *team_kills
+            .entry((row.game_id, row.team.as_str()))
+            .or_default() += row.kills;
     }
 
     let all: Vec<(&PerfRow, Metrics)> = rows
         .iter()
-        .map(|row| (row, metrics(row, team_kills[&(row.game_id, row.team.as_str())])))
+        .map(|row| {
+            (
+                row,
+                metrics(row, team_kills[&(row.game_id, row.team.as_str())]),
+            )
+        })
         .collect();
 
     // role averages of each metric
@@ -87,9 +98,8 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
     let mut per_player: HashMap<&str, Acc> = HashMap::new();
     for (row, m) in &all {
         let (k, p, g, n) = sums[row.role.as_str()];
-        let game_score = 100.0
-            * (ratio(m.kda, k / n) + ratio(m.kp, p / n) + ratio(m.gpm, g / n))
-            / 3.0;
+        let game_score =
+            100.0 * (ratio(m.kda, k / n) + ratio(m.kp, p / n) + ratio(m.gpm, g / n)) / 3.0;
         let acc = per_player.entry(row.riot_id.as_str()).or_insert(Acc {
             games: 0,
             kda: 0.0,
@@ -140,7 +150,10 @@ pub fn mvp_board(votes: &[(String, i64)]) -> Vec<MvpEntry> {
     let mut entries: Vec<MvpEntry> = votes
         .iter()
         .filter(|(_, v)| *v > 0)
-        .map(|(riot_id, v)| MvpEntry { riot_id: riot_id.clone(), votes: *v })
+        .map(|(riot_id, v)| MvpEntry {
+            riot_id: riot_id.clone(),
+            votes: *v,
+        })
         .collect();
     entries.sort_by(|a, b| {
         b.votes
@@ -267,7 +280,12 @@ pub async fn mmr_histories(pool: &SqlitePool) -> Result<Vec<MmrHistory>, sqlx::E
         let after: i64 = row.try_get("mmr_after")?;
         match histories.last_mut() {
             Some(last) if last.riot_id == riot_id => last.after.push(after),
-            _ => histories.push(MmrHistory { riot_id, seed: before, after: vec![after], current: None }),
+            _ => histories.push(MmrHistory {
+                riot_id,
+                seed: before,
+                after: vec![after],
+                current: None,
+            }),
         }
     }
     Ok(histories)
@@ -278,7 +296,16 @@ mod tests {
     use super::*;
 
     #[allow(clippy::too_many_arguments)]
-    fn row(riot_id: &str, game: i64, team: &str, role: &str, k: i64, d: i64, a: i64, gold: i64) -> PerfRow {
+    fn row(
+        riot_id: &str,
+        game: i64,
+        team: &str,
+        role: &str,
+        k: i64,
+        d: i64,
+        a: i64,
+        gold: i64,
+    ) -> PerfRow {
         PerfRow {
             riot_id: riot_id.to_string(),
             game_id: game,
@@ -310,7 +337,10 @@ mod tests {
     #[test]
     fn the_role_average_scores_one_hundred() {
         // one player per role: each is the average of their own role
-        let rows = vec![row("Ann", 1, "Blue", "Mid", 5, 2, 5, 12_000), row("Bob", 1, "Red", "Top", 1, 4, 2, 9_000)];
+        let rows = vec![
+            row("Ann", 1, "Blue", "Mid", 5, 2, 5, 12_000),
+            row("Bob", 1, "Red", "Top", 1, 4, 2, 9_000),
+        ];
         let entries = performance(&rows);
         assert!(close(entry(&entries, "Ann").score, 100.0));
         assert!(close(entry(&entries, "Bob").score, 100.0));
@@ -346,22 +376,44 @@ mod tests {
 
     #[test]
     fn zero_deaths_does_not_divide_by_zero() {
-        let rows = vec![row("Ann", 1, "Blue", "Mid", 3, 0, 4, 10_000), row("Bob", 1, "Red", "Mid", 0, 3, 0, 8_000)];
-        let ann = performance(&rows).into_iter().find(|e| e.riot_id == "Ann").unwrap();
+        let rows = vec![
+            row("Ann", 1, "Blue", "Mid", 3, 0, 4, 10_000),
+            row("Bob", 1, "Red", "Mid", 0, 3, 0, 8_000),
+        ];
+        let ann = performance(&rows)
+            .into_iter()
+            .find(|e| e.riot_id == "Ann")
+            .unwrap();
         assert!(close(ann.kda, 7.0), "7 kills+assists over max(0,1) deaths");
     }
 
     #[test]
     fn kda_is_capped() {
-        let rows = vec![row("Ann", 1, "Blue", "Mid", 20, 0, 20, 10_000), row("Bob", 1, "Red", "Mid", 0, 20, 0, 8_000)];
-        let ann = performance(&rows).into_iter().find(|e| e.riot_id == "Ann").unwrap();
-        assert!(close(ann.kda, KDA_CAP), "40 would be uncapped, got {}", ann.kda);
+        let rows = vec![
+            row("Ann", 1, "Blue", "Mid", 20, 0, 20, 10_000),
+            row("Bob", 1, "Red", "Mid", 0, 20, 0, 8_000),
+        ];
+        let ann = performance(&rows)
+            .into_iter()
+            .find(|e| e.riot_id == "Ann")
+            .unwrap();
+        assert!(
+            close(ann.kda, KDA_CAP),
+            "40 would be uncapped, got {}",
+            ann.kda
+        );
     }
 
     #[test]
     fn a_team_with_no_kills_gives_zero_kill_participation_not_nan() {
-        let rows = vec![row("Ann", 1, "Blue", "Mid", 0, 3, 0, 8_000), row("Bob", 1, "Red", "Mid", 3, 0, 0, 9_000)];
-        let ann = performance(&rows).into_iter().find(|e| e.riot_id == "Ann").unwrap();
+        let rows = vec![
+            row("Ann", 1, "Blue", "Mid", 0, 3, 0, 8_000),
+            row("Bob", 1, "Red", "Mid", 3, 0, 0, 9_000),
+        ];
+        let ann = performance(&rows)
+            .into_iter()
+            .find(|e| e.riot_id == "Ann")
+            .unwrap();
         assert!(close(ann.kill_participation, 0.0));
         assert!(ann.score.is_finite());
     }
@@ -388,7 +440,10 @@ mod tests {
             row("Ann", 2, "Blue", "Mid", 6, 2, 6, 10_000),
             row("Bob", 2, "Red", "Mid", 2, 2, 2, 10_000),
         ];
-        let ann = performance(&rows).into_iter().find(|e| e.riot_id == "Ann").unwrap();
+        let ann = performance(&rows)
+            .into_iter()
+            .find(|e| e.riot_id == "Ann")
+            .unwrap();
         assert_eq!(ann.games, 2);
         assert!(close(ann.kda, (2.0 + 6.0) / 2.0));
     }
@@ -402,14 +457,23 @@ mod tests {
             row("Bob", 2, "Red", "Mid", 3, 3, 3, 10_000),
         ];
         let names: Vec<String> = performance(&rows).into_iter().map(|e| e.riot_id).collect();
-        assert_eq!(names, ["Zed", "Amy", "Bob"], "Zed has more games; Amy before Bob");
+        assert_eq!(
+            names,
+            ["Zed", "Amy", "Bob"],
+            "Zed has more games; Amy before Bob"
+        );
     }
 
     // --- MVP ---
 
     #[test]
     fn mvp_board_sorts_by_votes_and_drops_zero() {
-        let votes = vec![("Cy".to_string(), 0), ("Bob".to_string(), 2), ("Ann".to_string(), 5), ("Al".to_string(), 2)];
+        let votes = vec![
+            ("Cy".to_string(), 0),
+            ("Bob".to_string(), 2),
+            ("Ann".to_string(), 5),
+            ("Al".to_string(), 2),
+        ];
         let board = mvp_board(&votes);
         let names: Vec<&str> = board.iter().map(|e| e.riot_id.as_str()).collect();
         assert_eq!(names, ["Ann", "Al", "Bob"]);
@@ -419,7 +483,12 @@ mod tests {
     // --- vs seed ---
 
     fn history(name: &str, seed: i64, after: &[i64]) -> MmrHistory {
-        MmrHistory { riot_id: name.to_string(), seed, after: after.to_vec(), current: None }
+        MmrHistory {
+            riot_id: name.to_string(),
+            seed,
+            after: after.to_vec(),
+            current: None,
+        }
     }
 
     #[test]
@@ -439,7 +508,10 @@ mod tests {
     #[test]
     fn beating_the_group_average_gain_is_positive() {
         // after 2 games: Ann +200, Bob +100 -> expected +150
-        let board = vs_seed(&[history("Ann", 1000, &[1100, 1200]), history("Bob", 2000, &[2050, 2100])]);
+        let board = vs_seed(&[
+            history("Ann", 1000, &[1100, 1200]),
+            history("Bob", 2000, &[2050, 2100]),
+        ]);
         assert_eq!(board[0].riot_id, "Ann");
         assert!(close(board[0].vs_seed, 50.0));
         assert!(close(board[1].vs_seed, -50.0));
@@ -456,7 +528,10 @@ mod tests {
         assert!(close(light_entry.expected_gain, 100.0));
         assert!(close(light_entry.vs_seed, 0.0));
         let heavy_entry = board.iter().find(|e| e.riot_id == "Heavy").unwrap();
-        assert!(close(heavy_entry.expected_gain, 250.0), "only Heavy has played 3 games");
+        assert!(
+            close(heavy_entry.expected_gain, 250.0),
+            "only Heavy has played 3 games"
+        );
     }
 
     #[test]
@@ -467,7 +542,10 @@ mod tests {
         let board = vs_seed(&[ann, bob]);
         let ann_entry = board.iter().find(|e| e.riot_id == "Ann").unwrap();
         assert_eq!((ann_entry.current, ann_entry.gain), (1110, 110));
-        assert!(close(ann_entry.expected_gain, 100.0), "expected gain comes from match records only");
+        assert!(
+            close(ann_entry.expected_gain, 100.0),
+            "expected gain comes from match records only"
+        );
         assert!(close(ann_entry.vs_seed, 10.0));
     }
 

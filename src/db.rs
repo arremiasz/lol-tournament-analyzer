@@ -365,7 +365,11 @@ pub async fn game_roster(
         roster.push(RosterEntry {
             player_id: row.try_get("player_id")?,
             riot_id: row.try_get("riot_id")?,
-            team: if team == "Blue" { TeamSide::Blue } else { TeamSide::Red },
+            team: if team == "Blue" {
+                TeamSide::Blue
+            } else {
+                TeamSide::Red
+            },
             role: row.try_get("role")?,
         });
     }
@@ -1537,7 +1541,9 @@ mod tests {
     async fn lists_games_newest_first_with_a_stats_flag() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("old", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("old", &ids))
+            .await
+            .unwrap();
         let mut newer = imported_game("new", &ids);
         newer.played_at += 100;
         import_game(&pool, &newer).await.unwrap();
@@ -1563,7 +1569,9 @@ mod tests {
     async fn roster_has_ten_players_with_sides_and_roles() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
 
         let roster = game_roster(&pool, "bot-1").await.unwrap().unwrap();
 
@@ -1572,7 +1580,10 @@ mod tests {
         assert_eq!(blue.len(), 5);
         let roles: Vec<&str> = blue.iter().map(|r| r.role.as_str()).collect();
         assert_eq!(roles, ["Top", "Jungle", "Mid", "Bot", "Support"]);
-        assert_eq!(roster.iter().find(|r| r.player_id == ids[8]).unwrap().team, TeamSide::Red);
+        assert_eq!(
+            roster.iter().find(|r| r.player_id == ids[8]).unwrap().team,
+            TeamSide::Red
+        );
     }
 
     #[tokio::test]

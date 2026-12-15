@@ -98,7 +98,9 @@ async fn main() -> Result<(), sqlx::Error> {
             println!("  bot-import <YYYY-MM-DD> - Import bot matches since a UTC date");
             println!("  stats - Show player statistics");
             println!("  bot-matches - Fetch matches from the inhouse queue bot");
-            println!("  bot-player <discord_id> - Show one player's MMR and MVP votes from the bot");
+            println!(
+                "  bot-player <discord_id> - Show one player's MMR and MVP votes from the bot"
+            );
             println!("  serve - Start the web server (needs TRACKER_PASSWORD)");
         }
     }
@@ -245,7 +247,11 @@ async fn handle_bot_player(config: &config::Config, discord_id: &str) {
                 println!(
                     "Our queue channel ({}) {}.",
                     channel,
-                    if profile.pool_for(channel).is_some() { "was found" } else { "was NOT found" }
+                    if profile.pool_for(channel).is_some() {
+                        "was found"
+                    } else {
+                        "was NOT found"
+                    }
                 );
             }
         }
