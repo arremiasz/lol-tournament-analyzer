@@ -1,10 +1,10 @@
 mod bot;
 mod db;
 mod game;
+mod import;
 mod rank;
 mod register;
 mod score;
-mod import;
 
 use db::SaveError;
 use db::add_player;
@@ -50,6 +50,7 @@ async fn main() -> Result<(), sqlx::Error> {
             }
         }
         ["save-game", path] => handle_save_game(&pool, path).await,
+        ["bot-import", since] => handle_bot_import(&pool, since).await,
         ["stats"] => {
             let stats = db::player_stats(&pool).await?;
             let standings = score::standings(&stats);
@@ -75,6 +76,7 @@ async fn main() -> Result<(), sqlx::Error> {
             );
             println!("  list - List all registered players");
             println!("  save-game <path> - Save a game from a JSON file");
+            println!("  bot-import <YYYY-MM-DD> - Import bot matches since a UTC date");
             println!("  stats - Show player statistics");
             println!("  bot-matches - Fetch matches from the inhouse queue bot");
         }
@@ -122,6 +124,84 @@ async fn handle_bot_matches() {
             println!("Error parsing bot matches: {}", error);
         }
     }
+}
+
+async fn handle_bot_import(pool: &SqlitePool, since: &str) {
+    let since = match bot::parse_since(since) {
+        Ok(since) => since,
+        Err(error) => {
+            println!("{}", error);
+            return;
+        }
+    };
+
+    let token = match std::env::var("INHOUSE_TOKEN") {
+        Ok(token) if !token.trim().is_empty() => token,
+        _ => {
+            println!("Missing required environment variable: INHOUSE_TOKEN");
+            return;
+        }
+    };
+    let guild_id = match std::env::var("INHOUSE_GUILD_ID") {
+        Ok(guild_id) if !guild_id.trim().is_empty() => guild_id,
+        _ => {
+            println!("Missing required environment variable: INHOUSE_GUILD_ID");
+            return;
+        }
+    };
+
+    let client = bot::BotClient::new(token, guild_id);
+    let mut matches = match client.fetch_matches_since(since).await {
+        Ok(matches) => matches,
+        Err(error) => {
+            println!("Error fetching bot matches: {:?}", error);
+            return;
+        }
+    };
+    matches.reverse();
+
+    let players = match db::list_players(pool).await {
+        Ok(players) => players,
+        Err(error) => {
+            println!("Error loading registered players: {}", error);
+            return;
+        }
+    };
+
+    let mut imported = 0;
+    let mut already_there = 0;
+    let mut skipped = 0;
+
+    for game in matches {
+        let plan = match import::plan_import(&game, &players) {
+            Ok(plan) => plan,
+            Err(error) => {
+                println!("SKIPPED {}: {}", game.game_id, error);
+                skipped += 1;
+                continue;
+            }
+        };
+
+        match db::import_game(pool, &plan).await {
+            Ok(_) => {
+                println!("IMPORTED {}", game.game_id);
+                imported += 1;
+            }
+            Err(SaveError::DuplicateGame(_)) => {
+                println!("already imported {}", game.game_id);
+                already_there += 1;
+            }
+            Err(error) => {
+                println!("SKIPPED {}: {:?}", game.game_id, error);
+                skipped += 1;
+            }
+        }
+    }
+
+    println!(
+        "Finished: {} imported, {} already there, {} skipped.",
+        imported, already_there, skipped
+    );
 }
 
 async fn handle_register(

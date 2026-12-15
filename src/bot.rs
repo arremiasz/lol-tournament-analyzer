@@ -1,5 +1,5 @@
 use crate::game::{Role, Team};
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use serde::Deserialize;
 
 pub const BASE_URL: &str = "https://api.inhousequeue.xyz/v1";
@@ -43,6 +43,12 @@ pub struct BotPlayer {
 
 pub fn parse_matches(json: &str) -> Result<Page<BotMatch>, String> {
     serde_json::from_str(json).map_err(|error| error.to_string())
+}
+
+pub fn parse_since(text: &str) -> Result<i64, String> {
+    let date = NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d")
+        .map_err(|error| format!("Invalid date: {}. Expected YYYY-MM-DD ({})", text, error))?;
+    Ok(date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp())
 }
 
 pub fn parse_team(text: &str) -> Result<Team, String> {
@@ -475,5 +481,30 @@ mod tests {
         let items = vec![match_at("x", "not a time")];
 
         assert!(take_new(items, SINCE).is_err());
+    }
+
+    #[test]
+    fn parse_since_is_midnight_utc() {
+        assert_eq!(parse_since("2026-12-13").unwrap(), 1_797_120_000);
+        assert_eq!(parse_since("1970-01-01").unwrap(), 0);
+    }
+
+    #[test]
+    fn parse_since_ignores_surrounding_spaces() {
+        assert_eq!(parse_since(" 2026-12-13 ").unwrap(), 1_797_120_000);
+    }
+
+    #[test]
+    fn parse_since_rejects_bad_dates() {
+        for text in [
+            "",
+            "tomorrow",
+            "12/13/2026",
+            "2026-13-01",
+            "2026-02-30",
+            "2026-12",
+        ] {
+            assert!(parse_since(text).is_err(), "should reject: {:?}", text);
+        }
     }
 }
