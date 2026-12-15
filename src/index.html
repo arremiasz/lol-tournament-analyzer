@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In-house tracker</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1c2330; --muted: #667085; --line: #dde1e8;
+  --accent: #2f5fd0; --blue: #2f6fd0; --red: #cc3b3b; --good: #1d8a4e; --warn: #b7791f; --bad: #c62828;
+  --warn-bg: #fff6e0; --bad-bg: #fdecec; --good-bg: #e8f6ee; --field: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #98a1b3; --line: #2b323f;
+    --accent: #6c93f0; --blue: #5b93ee; --red: #ee6a6a; --good: #4cc27f; --warn: #e0a84a; --bad: #ee6a6a;
+    --warn-bg: #3a3017; --bad-bg: #3d1e20; --good-bg: #173325; --field: #12151b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px;
+  display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; }
+nav a.on { background: var(--accent); color: #fff; }
+.pw { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
+.pw input { width: 150px; }
+main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+h2 { font-size: 18px; margin: 0 0 10px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+input, select, button { font: inherit; color: var(--text); }
+input, select { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; min-width: 0; }
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: 13px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.badge.done { color: var(--good); border-color: var(--good); }
+.msg { padding: 9px 12px; border-radius: 8px; margin: 8px 0; }
+.msg.bad { background: var(--bad-bg); color: var(--bad); }
+.msg.warn { background: var(--warn-bg); color: var(--warn); }
+.msg.good { background: var(--good-bg); color: var(--good); }
+.msg.info { background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.spread { justify-content: space-between; }
+
+/* review layout: picture on the left, form on the right */
+.review { display: grid; grid-template-columns: minmax(300px, 1.05fr) minmax(420px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .review { grid-template-columns: 1fr; } }
+.shot { position: sticky; top: 64px; }
+@media (max-width: 1000px) { .shot { position: static; } }
+.shotbox { border: 2px dashed var(--line); border-radius: 10px; min-height: 220px; display: flex;
+  align-items: center; justify-content: center; text-align: center; padding: 12px; color: var(--muted); overflow: auto; max-height: 78vh; }
+.shotbox.over { border-color: var(--accent); }
+.shotbox img { width: 100%; display: block; cursor: zoom-in; border-radius: 6px; }
+.shotbox.zoom img { width: 190%; max-width: none; cursor: zoom-out; }
+
+/* scoreboard-style team tables */
+.team { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; background: var(--panel); }
+.team .head { padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-weight: 700; border-bottom: 1px solid var(--line); }
+.team.blue .head { border-left: 5px solid var(--blue); }
+.team.red .head { border-left: 5px solid var(--red); }
+.team.blue .side { color: var(--blue); } .team.red .side { color: var(--red); }
+.team table td, .team table th { padding: 4px 6px; border: 0; }
+.team input.champ { width: 118px; }
+.team input.num { width: 56px; text-align: right; }
+.team input.gold { width: 78px; text-align: right; }
+.team select { width: 100%; min-width: 130px; }
+.team .tot td { border-top: 1px solid var(--line); background: var(--bg); font-weight: 600; }
+.team .sum td { font-size: 12px; color: var(--muted); }
+.team .sum td.ok { color: var(--good); } .team .sum td.off { color: var(--bad); font-weight: 700; }
+.readas { font-size: 11px; color: var(--muted); }
+input.need { border-color: var(--bad); }
+input.off { border-color: var(--bad); background: var(--bad-bg); }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+ul.plain { margin: 4px 0; padding-left: 20px; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>In-house tracker</h1>
+  <nav id="nav"></nav>
+  <label class="pw">Password <input id="pw" type="password" autocomplete="current-password" placeholder="needed to save"></label>
+</header>
+<main id="view"></main>
+
+<script>
+"use strict";
+// ---------- tiny helpers ----------
+// Everything from the server is put on the page as text, never as HTML.
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+const shortName = id => String(id).split("#")[0];
+const fmtDate = unix => new Date(unix * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fmtDuration = s => s == null ? "" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const view = document.getElementById("view");
+const pwBox = document.getElementById("pw");
+try { pwBox.value = sessionStorage.getItem("pw") || ""; } catch (e) {}
+pwBox.addEventListener("input", () => { try { sessionStorage.setItem("pw", pwBox.value); } catch (e) {} });
+
+async function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (pwBox.value) headers["Authorization"] = "Bearer " + pwBox.value;
+  const res = await fetch(path, Object.assign({}, options, { headers }));
+  let body = null;
+  try { body = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    const why = res.status === 401 ? "Wrong or missing password (top right)." : (body && body.error) || ("Request failed (" + res.status + ")");
+    throw new Error(why);
+  }
+  return body;
+}
+function put(node, ...kids) {
+  node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+}
+const msg = (kind, text) => el("div", { class: "msg " + kind, text });
+
+// ---------- champion suggestions (optional; typing any name still works) ----------
+const champList = el("datalist", { id: "champs" });
+document.body.append(champList);
+(async () => {
+  try {
+    const versions = await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json();
+    const data = await (await fetch("https://ddragon.leagueoflegends.com/cdn/" + versions[0] + "/data/en_US/champion.json")).json();
+    for (const c of Object.values(data.data)) champList.append(el("option", { value: c.name }));
+  } catch (e) { /* offline: free typing only */ }
+})();
+
+// ---------- navigation ----------
+const TABS = [["games", "Games"], ["standings", "Standings"], ["performance", "Performance"], ["mvp", "MVP"], ["vsseed", "Vs seed"]];
+function renderNav(current) {
+  const nav = document.getElementById("nav");
+  nav.replaceChildren(...TABS.map(([id, label]) => el("a", { href: "#" + id, class: id === current ? "on" : "" , text: label })));
+}
+async function route() {
+  const hash = location.hash.slice(1) || "games";
+  const [page, arg] = hash.split("/");
+  renderNav(page === "review" ? "games" : page);
+  put(view, el("p", { class: "muted" }, el("span", { class: "spinner" }), "Loading…"));
+  try {
+    if (page === "review") await renderReview(decodeURIComponent(arg || ""));
+    else if (page === "standings") await renderStandings();
+    else if (page === "performance") await renderBoard("performance");
+    else if (page === "mvp") await renderBoard("mvp");
+    else if (page === "vsseed") await renderBoard("vs_seed");
+    else await renderGames();
+  } catch (e) {
+    put(view, msg("bad", e.message));
+  }
+}
+window.addEventListener("hashchange", route);
+
+// ---------- games ----------
+async function renderGames() {
+  const games = await api("/api/games");
+  const out = el("div", { class: "msg info", style: "display:none" });
+  const importBtn = el("button", { class: "ghost", onclick: async () => {
+    importBtn.disabled = true; out.style.display = "";
+    out.replaceChildren(el("span", { class: "spinner" }), "Asking the bot for games…");
+    try {
+      const r = await api("/api/import", { method: "POST" });
+      put(out, r.imported + " imported, " + r.already_there + " already there, " + r.skipped + " skipped.",
+        r.lines.some(l => l.startsWith("SKIPPED")) ? el("ul", { class: "plain" }, r.lines.filter(l => l.startsWith("SKIPPED")).map(l => el("li", { text: l }))) : null);
+      if (r.imported) setTimeout(route, 1200);
+    } catch (e) { out.replaceChildren(e.message); }
+    importBtn.disabled = false;
+  } }, "Import new games from the bot");
+  put(view, 
+    el("div", { class: "row spread" }, el("h2", { text: "Games" }), importBtn), out,
+    games.length === 0 ? msg("info", "No games yet. Import them from the bot.") :
+    el("div", { class: "card" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["When", "Winner", "Length", "Stats", ""].map(h => el("th", { text: h })))),
+      el("tbody", {}, games.map(g => el("tr", {},
+        el("td", { text: fmtDate(g.played_at) }),
+        el("td", { text: g.winning_team }),
+        el("td", { text: fmtDuration(g.duration_seconds) || "—" }),
+        el("td", {}, el("span", { class: "badge" + (g.has_stats ? " done" : ""), text: g.has_stats ? "entered" : "missing" })),
+        el("td", { class: "n" }, el("a", { href: "#review/" + encodeURIComponent(g.bot_game_id) }, g.has_stats ? "Edit stats" : "Add stats"))))))));
+}
+
+// ---------- boards ----------
+function table(headers, rows) {
+  return el("div", { class: "card" }, el("table", {},
+    el("thead", {}, el("tr", {}, headers.map(([label, numeric]) => el("th", { class: numeric ? "n" : "", text: label })))),
+    el("tbody", {}, rows.map(r => el("tr", {}, r.map(([value, numeric, cls]) => el("td", { class: (numeric ? "n " : "") + (cls || ""), text: value })))))));
+}
+const nameCell = id => [shortName(id), false];
+async function renderStandings() {
+  const s = await api("/api/standings");
+  const H = [["#", true], ["Player"], ["Record", true], ["Games", true], ["Score", true]];
+  const rows = (list, offset) => list.map((p, i) => [[offset + i + 1, true], nameCell(p.riot_id), [p.wins + "–" + p.losses, true], [p.games, true], [p.score.toFixed(2), true]]);
+  put(view, el("h2", { text: "Season standings" }),
+    s.ranked.length ? table(H, rows(s.ranked, 0)) : msg("info", "Nobody has 5 games yet."),
+    s.provisional.length ? el("h2", { text: "Provisional (under 5 games)" }) : null,
+    s.provisional.length ? table(H, rows(s.provisional, 0)) : null);
+}
+async function renderBoard(kind) {
+  const b = await api("/api/boards");
+  const notes = b.notes.length ? el("div", {}, b.notes.map(n => msg("warn", n))) : null;
+  const signed = n => (n > 0 ? "+" : "") + Math.round(n);
+  let title, body;
+  if (kind === "performance") {
+    title = "Performance";
+    body = b.performance.length ? table([["#", true], ["Player"], ["Games", true], ["Score", true], ["KDA", true], ["Kill part.", true], ["Gold/min", true]],
+      b.performance.map((p, i) => [[i + 1, true], nameCell(p.riot_id), [p.games, true], [p.score.toFixed(1), true], [p.kda.toFixed(2), true],
+        [Math.round(p.kill_participation * 100) + "%", true], [Math.round(p.gold_per_minute), true]])) : msg("info", "No games with stats yet.");
+  } else if (kind === "mvp") {
+    title = "MVP votes";
+    body = b.mvp.length ? table([["#", true], ["Player"], ["Votes", true]], b.mvp.map((p, i) => [[i + 1, true], nameCell(p.riot_id), [p.votes, true]])) : msg("info", "No MVP votes yet.");
+  } else {
+    title = "Vs seed";
+    body = b.vs_seed.length ? table([["#", true], ["Player"], ["Games", true], ["Start MMR", true], ["Now", true], ["Gain", true], ["Group avg", true], ["Vs seed", true]],
+      b.vs_seed.map((p, i) => [[i + 1, true], nameCell(p.riot_id), [p.games, true], [p.seed, true], [p.current, true], [signed(p.gain), true],
+        [signed(p.expected_gain), true], [signed(p.vs_seed), true, p.vs_seed >= 0 ? "pos" : "neg"]])) : msg("info", "No imported games yet.");
+  }
+  put(view, el("h2", { text: title }), notes, body);
+}
+
+// ---------- reviewing one game ----------
+const KEYS = ["kills", "deaths", "assists", "gold"];
+async function renderReview(gameId) {
+  const [roster, games] = await Promise.all([api("/api/games/" + encodeURIComponent(gameId) + "/roster"), api("/api/games")]);
+  const game = games.find(g => g.bot_game_id === gameId) || {};
+  const sideOf = Object.fromEntries(roster.map(r => [r.player_id, r.team]));
+  const byId = Object.fromEntries(roster.map(r => [r.player_id, r]));
+
+  // the model: two scoreboard teams of five rows, plus the typed header totals
+  const blankRow = () => ({ player_id: null, champion: "", kills: "", deaths: "", assists: "", gold: "", screen_name: "" });
+  const model = { duration: fmtDuration(game.duration_seconds), rows: Array.from({ length: 10 }, blankRow), totals: [{}, {}] };
+  let notes = [], readerChecks = [], imageUrl = null, saved = false;
+
+  const shotBox = el("div", { class: "shotbox" });
+  const status = el("div");
+  const formHost = el("div");
+  const fileInput = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", style: "display:none", onchange: () => fileInput.files[0] && takeImage(fileInput.files[0]) });
+
+  function showEmptyShot() {
+    shotBox.replaceChildren(el("div", {}, el("p", { text: "Drop the post-game screenshot here, paste it (Ctrl+V), or" }),
+      el("button", { onclick: () => fileInput.click() }, "Choose a file")));
+  }
+  function showShot() {
+    shotBox.replaceChildren(el("img", { src: imageUrl, alt: "post-game screenshot", title: "Click to zoom", onclick: () => shotBox.classList.toggle("zoom") }));
+  }
+  showEmptyShot();
+  shotBox.addEventListener("dragover", e => { e.preventDefault(); shotBox.classList.add("over"); });
+  shotBox.addEventListener("dragleave", () => shotBox.classList.remove("over"));
+  shotBox.addEventListener("drop", e => { e.preventDefault(); shotBox.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) takeImage(f); });
+  const onPaste = e => {
+    const item = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith("image/"));
+    if (item) { e.preventDefault(); takeImage(item.getAsFile()); }
+  };
+  document.addEventListener("paste", onPaste);
+  window.addEventListener("hashchange", () => document.removeEventListener("paste", onPaste), { once: true });
+
+  async function takeImage(file) {
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    imageUrl = URL.createObjectURL(file);
+    showShot();
+    status.replaceChildren(el("div", { class: "msg info" }, el("span", { class: "spinner" }), "Reading the screenshot…"));
+    try {
+      const body = new FormData();
+      body.append("image", file, file.name || "screenshot.png");
+      const r = await api("/api/games/" + encodeURIComponent(gameId) + "/screenshot", { method: "POST", body });
+      loadReading(r);
+      status.replaceChildren();
+    } catch (e) {
+      status.replaceChildren(msg("bad", e.message + " You can still fill the table in by hand."));
+    }
+  }
+
+  function loadReading(r) {
+    model.duration = fmtDuration(r.duration_seconds);
+    model.rows = r.rows.map(x => ({
+      player_id: x.player_id, screen_name: x.screen_name,
+      champion: x.champion && x.champion !== "Unknown" ? x.champion : "",
+      kills: x.kills ?? "", deaths: x.deaths ?? "", assists: x.assists ?? "", gold: x.gold ?? "",
+    }));
+    while (model.rows.length < 10) model.rows.push(blankRow());
+    model.totals = [{}, {}];
+    for (let t = 0; t < 2; t++) {
+      const side = panelSide(t);
+      const found = r.totals.find(x => x.team === side);
+      if (found) for (const k of KEYS) model.totals[t][k] = found[k] ?? "";
+    }
+    notes = r.notes || []; readerChecks = r.checks || [];
+    buildForm();
+  }
+
+  // the side of a scoreboard team: whichever side most of its chosen players are on
+  function panelSide(t) {
+    const sides = model.rows.slice(t * 5, t * 5 + 5).map(r => sideOf[r.player_id]).filter(Boolean);
+    const blue = sides.filter(s => s === "Blue").length, red = sides.filter(s => s === "Red").length;
+    return blue === red ? null : blue > red ? "Blue" : "Red";
+  }
+
+  const num = v => (v === "" || v === null || v === undefined || isNaN(Number(v))) ? null : Number(v);
+  const rowComplete = r => r.player_id !== null && r.champion.trim() !== "" && KEYS.every(k => num(r[k]) !== null && num(r[k]) >= 0);
+
+  let checkTimer = null, checkSeq = 0;
+  const live = el("div");
+  const confirmBtn = el("button", { onclick: save }, "Confirm game");
+  const refs = { rows: [], tot: [], sum: [], head: [], select: [] };
+
+  function buildForm() {
+    refs.rows = []; refs.tot = []; refs.sum = []; refs.head = []; refs.select = [];
+    const durationInput = el("input", { value: model.duration, placeholder: "mm:ss", size: 6, oninput: e => { model.duration = e.target.value; refresh(); } });
+    const panels = [0, 1].map(t => teamPanel(t));
+    put(formHost, 
+      el("div", { class: "row", style: "margin-bottom:10px" }, el("label", {}, "Game length ", durationInput),
+        el("span", { class: "muted", text: "Winner: " + (game.winning_team || "?") + " side (from the bot)" })),
+      notes.length || readerChecks.length ? el("div", {}, [...notes.map(n => msg("warn", n)), ...readerChecks.map(n => msg("warn", n))]) : null,
+      panels[0], panels[1], live,
+      el("div", { class: "row" }, confirmBtn, el("a", { href: "#games" }, "Back to games")));
+    refresh();
+  }
+
+  function teamPanel(t) {
+    const box = el("div", { class: "team" });
+    const head = el("div", { class: "head" });
+    refs.head[t] = head;
+    const body = el("tbody");
+    refs.rows[t] = [];
+    for (let i = 0; i < 5; i++) {
+      const idx = t * 5 + i, row = model.rows[idx];
+      const select = el("select", { onchange: e => { row.player_id = e.target.value ? Number(e.target.value) : null; refresh(); } },
+        el("option", { value: "", text: "— choose player —" }),
+        ...["Blue", "Red"].map(side => el("optgroup", { label: side + " side" },
+          roster.filter(p => p.team === side).map(p => el("option", { value: p.player_id, text: shortName(p.riot_id) + " (" + p.role + ")" })))));
+      select.value = row.player_id === null ? "" : String(row.player_id);
+      refs.select[idx] = select;
+      const champ = el("input", { class: "champ", list: "champs", value: row.champion, placeholder: "champion", oninput: e => { row.champion = e.target.value; refresh(); } });
+      const nums = KEYS.map(k => el("input", { class: k === "gold" ? "gold" : "num", inputmode: "numeric", value: row[k], oninput: e => { row[k] = e.target.value.replace(/[^\d]/g, ""); e.target.value = row[k]; refresh(); } }));
+      refs.rows[t][i] = { champ, nums, select };
+      body.append(el("tr", {},
+        el("td", {}, champ),
+        el("td", {}, select, row.screen_name ? el("div", { class: "readas", text: "read as: " + row.screen_name }) : null),
+        ...nums.map(n => el("td", { class: "n" }, n))));
+    }
+    // the totals printed in the header of the scoreboard
+    const totInputs = KEYS.map(k => el("input", { class: k === "gold" ? "gold" : "num", inputmode: "numeric", placeholder: "—", value: model.totals[t][k] ?? "",
+      oninput: e => { model.totals[t][k] = e.target.value.replace(/[^\d]/g, ""); e.target.value = model.totals[t][k]; refresh(); } }));
+    refs.tot[t] = totInputs;
+    const sumCells = KEYS.map(() => el("td", { class: "n" }));
+    refs.sum[t] = sumCells;
+    body.append(
+      el("tr", { class: "tot" }, el("td", { colspan: 2, text: "Scoreboard header totals" }), ...totInputs.map(i => el("td", { class: "n" }, i))),
+      el("tr", { class: "sum" }, el("td", { colspan: 2, text: "Adds up from the rows above" }), ...sumCells));
+    box.append(head, el("table", {},
+      el("thead", {}, el("tr", {}, ["Champion", "Player", "K", "D", "A", "Gold"].map((h, i) => el("th", { class: i > 1 ? "n" : "", text: h })))), body));
+    refs.rows[t].box = box;
+    return box;
+  }
+
+  function refresh() {
+    // taken players cannot be picked twice
+    const taken = new Set(model.rows.map(r => r.player_id).filter(v => v !== null));
+    refs.select.forEach((sel, idx) => [...sel.options].forEach(o => { o.disabled = o.value !== "" && taken.has(Number(o.value)) && Number(o.value) !== model.rows[idx].player_id; }));
+    for (let t = 0; t < 2; t++) {
+      const side = panelSide(t);
+      refs.rows[t].box.className = "team " + (side ? side.toLowerCase() : "");
+      const verdict = side && game.winning_team ? (side === game.winning_team ? "Won" : "Lost") : "";
+      refs.head[t].replaceChildren("Scoreboard team " + (t + 1), " · ", el("span", { class: "side", text: side ? side + " side" : "side unknown yet" }), verdict ? " · " + verdict : "");
+      KEYS.forEach((k, c) => {
+        const sum = model.rows.slice(t * 5, t * 5 + 5).reduce((a, r) => a + (num(r[k]) || 0), 0);
+        const typed = num(model.totals[t][k]);
+        const cell = refs.sum[t][c];
+        cell.textContent = typed === null ? String(sum) : (typed === sum ? sum + " ✓" : sum + " ≠ " + typed);
+        cell.className = "n " + (typed === null ? "" : typed === sum ? "ok" : "off");
+        refs.tot[t][c].classList.toggle("off", typed !== null && typed !== sum);
+      });
+      refs.rows[t].forEach((r, i) => {
+        const row = model.rows[t * 5 + i];
+        r.champ.classList.toggle("need", row.champion.trim() === "");
+        r.nums.forEach((inp, c) => inp.classList.toggle("need", num(row[KEYS[c]]) === null));
+      });
+    }
+    const complete = model.rows.every(rowComplete) && new Set(model.rows.map(r => r.player_id)).size === 10 && /^\d+:\d{2}(:\d{2})?$/.test(model.duration.trim());
+    confirmBtn.disabled = !complete || saved;
+    clearTimeout(checkTimer);
+    if (!complete) { live.replaceChildren(msg("info", "Fill in every cell and pick all ten players. Red outlines show what is missing.")); return; }
+    live.replaceChildren(msg("info", "Checking…"));
+    const seq = ++checkSeq;
+    checkTimer = setTimeout(async () => {
+      try {
+        const r = await api("/api/games/" + encodeURIComponent(gameId) + "/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
+        if (seq !== checkSeq) return;
+        if (!r.ok) { live.replaceChildren(msg("bad", r.error)); confirmBtn.disabled = true; }
+        else live.replaceChildren(r.warnings.length ? r.warnings.map(w => msg("warn", w)) : msg("good", "All checks pass."));
+      } catch (e) { if (seq === checkSeq) live.replaceChildren(msg("bad", e.message)); }
+    }, 250);
+  }
+
+  function payload() {
+    const totals = [];
+    for (let t = 0; t < 2; t++) {
+      const side = panelSide(t);
+      if (side && KEYS.every(k => num(model.totals[t][k]) !== null)) totals.push({ team: side, kills: num(model.totals[t].kills), deaths: num(model.totals[t].deaths), assists: num(model.totals[t].assists), gold: num(model.totals[t].gold) });
+    }
+    return { duration: model.duration.trim(), totals,
+      rows: model.rows.map(r => ({ player_id: r.player_id, champion: r.champion.trim(), kills: num(r.kills), deaths: num(r.deaths), assists: num(r.assists), gold: num(r.gold) })) };
+  }
+
+  async function save() {
+    confirmBtn.disabled = true;
+    try {
+      const r = await api("/api/games/" + encodeURIComponent(gameId) + "/stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
+      saved = true;
+      live.replaceChildren(msg("good", "Saved."), ...r.warnings.map(w => msg("warn", w)),
+        el("p", {}, el("a", { href: "#games" }, "Back to games")));
+    } catch (e) {
+      live.replaceChildren(msg("bad", e.message));
+      confirmBtn.disabled = false;
+    }
+  }
+
+  buildForm();
+  put(view, 
+    el("div", { class: "row spread" }, el("h2", {}, "Add stats · " + fmtDate(game.played_at || 0)),
+      el("button", { class: "ghost", onclick: () => fileInput.click() }, "Choose another screenshot")),
+    game.has_stats ? msg("warn", "This game already has stats. Confirming replaces them.") : null,
+    status, fileInput,
+    el("div", { class: "review" }, el("div", { class: "shot card" }, shotBox), el("div", {}, formHost)));
+}
+
+route();
+</script>
+</body>
+</html>

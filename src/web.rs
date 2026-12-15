@@ -12,7 +12,7 @@ use crate::sync;
 use crate::vision::{self, Review, RosterPlayer, VisionClient};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -39,6 +39,7 @@ pub type Shared = Arc<AppState>;
 
 pub fn router(state: Shared) -> Router {
     Router::new()
+        .route("/", get(index))
         .route("/api/health", get(health))
         .route("/api/standings", get(standings))
         .route("/api/boards", get(boards_route))
@@ -46,6 +47,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
         .route("/api/games/{bot_game_id}/screenshot", post(screenshot))
+        .route("/api/games/{bot_game_id}/check", post(check))
         .route("/api/games/{bot_game_id}/stats", post(confirm_stats))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .with_state(state)
@@ -96,6 +98,11 @@ fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
 }
 
 // ---------- reading ----------
+
+/// The whole front end is one page, built into the program so Docker needs nothing extra.
+async fn index() -> Html<&'static str> {
+    Html(include_str!("index.html"))
+}
 
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
@@ -330,6 +337,28 @@ async fn screenshot(
         .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let review = vision::review(&reading, &roster_players(&roster));
     Ok(Json(review_json(&review, &roster)))
+}
+
+/// Runs the saving checks without saving, so the page can show problems while the person types.
+async fn check(
+    State(state): State<Shared>,
+    Path(bot_game_id): Path<String>,
+    headers: HeaderMap,
+    Json(confirmed): Json<vision::Confirmed>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let roster = db::game_roster(&state.pool, &bot_game_id)
+        .await?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
+    let stats = match vision::to_game_stats(confirmed) {
+        Ok(stats) => stats,
+        Err(message) => return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] }))),
+    };
+    let sides: Vec<(i64, Team)> = roster.iter().map(|r| (r.player_id, r.team)).collect();
+    Ok(Json(match check_stats(&stats, &sides) {
+        Ok(warnings) => json!({ "ok": true, "error": null, "warnings": warnings }),
+        Err(error) => json!({ "ok": false, "error": error, "warnings": [] }),
+    }))
 }
 
 async fn confirm_stats(
@@ -687,5 +716,48 @@ mod tests {
         assert!(!same_secret("abc", "abd"));
         assert!(!same_secret("abc", "abcd"));
         assert!(!same_secret("", "x"));
+    }
+
+    // --- the page and the live check ---
+
+    #[tokio::test]
+    async fn the_front_page_is_served_without_a_password() {
+        let (_d, state, _) = setup().await;
+        let response = router(state).oneshot(get_req("/")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let html = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(html.contains("<title>"));
+    }
+
+    #[tokio::test]
+    async fn check_reports_ok_without_saving() {
+        let (_d, state, ids) = setup().await;
+        let (status, body) =
+            call(&state, post_json("/api/games/g1/check", Some(PASSWORD), confirmed_body(&ids))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert!(!db::list_games(&state.pool).await.unwrap()[0].has_stats, "checking must not save");
+    }
+
+    #[tokio::test]
+    async fn check_reports_the_problem_as_data() {
+        let (_d, state, ids) = setup().await;
+        let mut body = confirmed_body(&ids);
+        body["rows"][0]["assists"] = json!(100);
+        let (status, reply) = call(&state, post_json("/api/games/g1/check", Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("kills"));
+    }
+
+    #[tokio::test]
+    async fn check_needs_the_password_and_a_real_game() {
+        let (_d, state, ids) = setup().await;
+        let (status, _) = call(&state, post_json("/api/games/g1/check", None, confirmed_body(&ids))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) =
+            call(&state, post_json("/api/games/nope/check", Some(PASSWORD), confirmed_body(&ids))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }
