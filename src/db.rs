@@ -63,6 +63,7 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
         "
         CREATE TABLE IF NOT EXISTS games (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bot_game_id TEXT NOT NULL UNIQUE,
             duration_seconds INTEGER NOT NULL CHECK(duration_seconds>0),
             winning_team TEXT NOT NULL CHECK (winning_team IN ('Blue', 'Red')),
             played_at INTEGER NOT NULL CHECK(played_at>0)
@@ -100,6 +101,7 @@ pub enum SaveError {
     Invalid(String),
     UnknownPlayer(String),
     Database(sqlx::Error),
+    DuplicateGame(String),
 }
 
 impl From<sqlx::Error> for SaveError {
@@ -115,10 +117,20 @@ pub async fn save_game(pool: &SqlitePool, game: &Game) -> Result<i64, SaveError>
 
     let mut tx = pool.begin().await?;
 
+    if sqlx::query("SELECT id FROM games WHERE bot_game_id = ?")
+        .bind(&game.bot_game_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some()
+    {
+        return Err(SaveError::DuplicateGame(game.bot_game_id.clone()));
+    }
+
     let result = sqlx::query(
-        "INSERT INTO games (duration_seconds, winning_team, played_at)
-         VALUES (?, ?, ?)",
+        "INSERT INTO games (bot_game_id, duration_seconds, winning_team, played_at)
+         VALUES (?, ?, ?, ?)",
     )
+    .bind(&game.bot_game_id)
     .bind(game.duration_seconds)
     .bind(format!("{:?}", game.winning_team))
     .bind(game.played_at)
@@ -160,6 +172,62 @@ pub async fn save_game(pool: &SqlitePool, game: &Game) -> Result<i64, SaveError>
     tx.commit().await.map_err(SaveError::Database)?;
 
     Ok(game_id)
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PlayerStats {
+    pub riot_id: String,
+    pub games: i64,
+    pub wins: i64,
+    pub kills: i64,
+    pub deaths: i64,
+    pub assists: i64,
+}
+
+impl PlayerStats {
+    pub fn kda(&self) -> f64 {
+        (self.kills + self.assists) as f64 / self.deaths.max(1) as f64
+    }
+
+    pub fn win_rate(&self) -> f64 {
+        if self.games == 0 {
+            0.0
+        } else {
+            self.wins as f64 / self.games as f64
+        }
+    }
+}
+
+pub async fn player_stats(pool: &SqlitePool) -> Result<Vec<PlayerStats>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT p.riot_id AS riot_id,
+                COUNT(*) AS games,
+                SUM(CASE WHEN gp.team = g.winning_team THEN 1 ELSE 0 END) AS wins,
+                SUM(gp.kills) AS kills,
+                SUM(gp.deaths) AS deaths,
+                SUM(gp.assists) AS assists
+         FROM game_players gp
+         JOIN players p ON p.id = gp.player_id
+         JOIN games g ON g.id = gp.game_id
+         GROUP BY p.id, p.riot_id
+         ORDER BY p.riot_id",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut stats = Vec::new();
+    for row in rows {
+        stats.push(PlayerStats {
+            riot_id: row.try_get("riot_id")?,
+            games: row.try_get("games")?,
+            wins: row.try_get("wins")?,
+            kills: row.try_get("kills")?,
+            deaths: row.try_get("deaths")?,
+            assists: row.try_get("assists")?,
+        });
+    }
+
+    Ok(stats)
 }
 
 #[cfg(test)]
@@ -217,15 +285,131 @@ mod tests {
         assert_eq!(list_players(&pool).await.unwrap().len(), 1);
     }
 
-    async fn insert_game(pool: &SqlitePool) -> i64 {
-        sqlx::query(
-            "INSERT INTO games (duration_seconds, winning_team, played_at)
-             VALUES (1800, 'Blue', 1795824000)",
+    async fn try_insert_game(pool: &SqlitePool, bot_game_id: &str) -> Result<i64, sqlx::Error> {
+        let result = sqlx::query(
+            "INSERT INTO games (bot_game_id, duration_seconds, winning_team, played_at)
+         VALUES (?, 1800, 'Blue', 1795824000)",
         )
+        .bind(bot_game_id)
         .execute(pool)
+        .await?;
+        Ok(result.last_insert_rowid())
+    }
+
+    async fn insert_game(pool: &SqlitePool) -> i64 {
+        try_insert_game(pool, "test-game").await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn games_reject_duplicate_bot_game_id() {
+        let (_dir, pool) = test_db().await;
+        try_insert_game(&pool, "abc123").await.unwrap();
+
+        let result = try_insert_game(&pool, "abc123").await.map(|_| ());
+
+        assert_db_error(result, "UNIQUE constraint failed");
+    }
+
+    #[tokio::test]
+    async fn games_require_a_bot_game_id() {
+        let (_dir, pool) = test_db().await;
+
+        let result = sqlx::query(
+            "INSERT INTO games (duration_seconds, winning_team, played_at)
+         VALUES (1800, 'Blue', 1795824000)",
+        )
+        .execute(&pool)
         .await
-        .unwrap()
-        .last_insert_rowid()
+        .map(|_| ());
+
+        assert_db_error(result, "NOT NULL constraint failed");
+    }
+
+    #[tokio::test]
+    async fn save_game_stores_the_bot_game_id() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 0).await;
+
+        let id = save_game(&pool, &game).await.unwrap();
+
+        let stored: String = sqlx::query("SELECT bot_game_id FROM games WHERE id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .try_get("bot_game_id")
+            .unwrap();
+        assert_eq!(stored, game.bot_game_id);
+    }
+
+    #[tokio::test]
+    async fn save_game_refuses_the_same_game_twice() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 0).await;
+        save_game(&pool, &game).await.unwrap();
+
+        let result = save_game(&pool, &game).await;
+
+        match result {
+            Err(SaveError::DuplicateGame(id)) => assert_eq!(id, game.bot_game_id),
+            other => panic!("expected DuplicateGame, got {:?}", other),
+        }
+        assert_eq!(count_rows(&pool, "games").await, 1);
+        assert_eq!(count_rows(&pool, "game_players").await, 10);
+    }
+
+    #[tokio::test]
+    async fn save_game_accepts_different_bot_game_ids() {
+        let (_dir, pool) = test_db().await;
+        let first = sample_game();
+        let mut second = sample_game();
+        second.bot_game_id = "game-2".to_string();
+        register_players(&pool, &first, 0).await;
+
+        save_game(&pool, &first).await.unwrap();
+        save_game(&pool, &second).await.unwrap();
+
+        assert_eq!(count_rows(&pool, "games").await, 2);
+    }
+
+    #[tokio::test]
+    async fn save_game_rejects_a_blank_bot_game_id() {
+        let (_dir, pool) = test_db().await;
+        let mut game = sample_game();
+        game.bot_game_id = "   ".to_string();
+        register_players(&pool, &game, 0).await;
+
+        let result = save_game(&pool, &game).await;
+
+        assert!(
+            matches!(result, Err(SaveError::Invalid(_))),
+            "got {:?}",
+            result
+        );
+        assert_eq!(count_rows(&pool, "games").await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_failed_save_does_not_use_up_the_bot_game_id() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 1).await; // last player is missing
+
+        let first = save_game(&pool, &game).await;
+        assert!(
+            matches!(first, Err(SaveError::UnknownPlayer(_))),
+            "got {:?}",
+            first
+        );
+
+        add_player(&pool, &game.performances[9].name, None)
+            .await
+            .unwrap();
+        save_game(&pool, &game).await.unwrap();
+
+        assert_eq!(count_rows(&pool, "games").await, 1);
     }
 
     async fn insert_game_player(
@@ -290,7 +474,7 @@ mod tests {
         let (_dir, pool) = test_db().await;
         let player_id = add_player(&pool, "Alex#NA1", None).await.unwrap();
         let first = insert_game(&pool).await;
-        let second = insert_game(&pool).await;
+        let second = try_insert_game(&pool, "test-game-2").await.unwrap();
 
         insert_game_player(&pool, first, player_id, "Blue", "Mid")
             .await
@@ -348,6 +532,7 @@ mod tests {
             winning_team: Team::Red,
             duration_seconds: 1800,
             played_at: 1795824000,
+            bot_game_id: "abc123".to_string(),
         }
     }
 
@@ -435,6 +620,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn player_stats_aggregates_games_and_omits_players_without_games() {
+        let (_dir, pool) = test_db().await;
+        let mut first = sample_game();
+        first.performances[0].kills = 3;
+        first.performances[0].deaths = 2;
+        first.performances[0].assists = 1;
+        first.performances[1].kills = 4;
+        register_players(&pool, &first, 0).await;
+        add_player(&pool, "No Games#NA1", None).await.unwrap();
+
+        save_game(&pool, &first).await.unwrap();
+
+        let mut second = sample_game();
+        second.bot_game_id = "game-2".to_string();
+        second.winning_team = Team::Blue;
+        second.performances[0].kills = 2;
+        second.performances[0].deaths = 1;
+        second.performances[0].assists = 1;
+        second.performances[1].kills = 3;
+        save_game(&pool, &second).await.unwrap();
+
+        let stats = player_stats(&pool).await.unwrap();
+        let blue_top = stats
+            .iter()
+            .find(|stats| stats.riot_id == "Blue Top")
+            .unwrap();
+
+        assert_eq!(
+            blue_top,
+            &PlayerStats {
+                riot_id: "Blue Top".to_string(),
+                games: 2,
+                wins: 1,
+                kills: 5,
+                deaths: 3,
+                assists: 2,
+            }
+        );
+        assert!(stats.iter().all(|stats| stats.riot_id != "No Games#NA1"));
+        assert!(
+            stats
+                .windows(2)
+                .all(|pair| pair[0].riot_id <= pair[1].riot_id)
+        );
+    }
+
+    #[tokio::test]
     async fn rejects_invalid_game_without_saving() {
         let (_dir, pool) = test_db().await;
         let mut game = sample_game();
@@ -495,16 +727,140 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn saving_two_games_keeps_both() {
+    async fn rejects_duplicate_game() {
         let (_dir, pool) = test_db().await;
         let game = sample_game();
         register_players(&pool, &game, 0).await;
 
-        let first = save_game(&pool, &game).await.unwrap();
-        let second = save_game(&pool, &game).await.unwrap();
+        save_game(&pool, &game).await.unwrap();
+        let result = save_game(&pool, &game).await;
 
-        assert_ne!(first, second);
-        assert_eq!(count_rows(&pool, "games").await, 2);
-        assert_eq!(count_rows(&pool, "game_players").await, 20);
+        assert!(matches!(
+            result,
+            Err(SaveError::DuplicateGame(ref bot_game_id)) if bot_game_id == "abc123"
+        ));
+        assert_eq!(count_rows(&pool, "games").await, 1);
+        assert_eq!(count_rows(&pool, "game_players").await, 10);
+    }
+
+    fn stats_for<'a>(stats: &'a [PlayerStats], riot_id: &str) -> &'a PlayerStats {
+        stats
+            .iter()
+            .find(|s| s.riot_id == riot_id)
+            .unwrap_or_else(|| panic!("no stats for {}", riot_id))
+    }
+
+    #[tokio::test]
+    async fn stats_are_empty_without_games() {
+        let (_dir, pool) = test_db().await;
+        add_player(&pool, "Alex#NA1", None).await.unwrap();
+
+        assert!(player_stats(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stats_count_wins_and_losses_by_team() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game(); // Red wins
+        register_players(&pool, &game, 0).await;
+        save_game(&pool, &game).await.unwrap();
+
+        let stats = player_stats(&pool).await.unwrap();
+
+        assert_eq!(stats.len(), 10);
+        let loser = stats_for(&stats, "Blue Top");
+        assert_eq!((loser.games, loser.wins), (1, 0));
+        let winner = stats_for(&stats, "Red Top");
+        assert_eq!((winner.games, winner.wins), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn stats_add_up_across_games() {
+        let (_dir, pool) = test_db().await;
+
+        // Game 1: Red wins, Blue Top has 2 kills, 1 death
+        let mut first = sample_game();
+        first.performances[0].kills = 2;
+        first.performances[0].deaths = 1;
+        register_players(&pool, &first, 0).await;
+        save_game(&pool, &first).await.unwrap();
+
+        // Game 2: Blue wins, Blue Top has 4 kills, 3 deaths, 1 assist
+        let mut second = sample_game();
+        second.bot_game_id = "game-2".to_string();
+        second.winning_team = Team::Blue;
+        second.performances[0].kills = 4;
+        second.performances[0].deaths = 3;
+        second.performances[0].assists = 1;
+        second.performances[2].kills = 1; // a teammate's kill, so Blue Top's 4 kills + 1 assist fit the team total
+        save_game(&pool, &second).await.unwrap();
+
+        let stats = player_stats(&pool).await.unwrap();
+
+        let top = stats_for(&stats, "Blue Top");
+        assert_eq!(top.games, 2);
+        assert_eq!(top.wins, 1);
+        assert_eq!(top.kills, 6);
+        assert_eq!(top.deaths, 4);
+        assert_eq!(top.assists, 1);
+        let red = stats_for(&stats, "Red Top");
+        assert_eq!((red.games, red.wins), (2, 1));
+    }
+
+    #[tokio::test]
+    async fn stats_only_include_players_with_games() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 0).await;
+        add_player(&pool, "Spectator#NA1", None).await.unwrap();
+        save_game(&pool, &game).await.unwrap();
+
+        let stats = player_stats(&pool).await.unwrap();
+
+        assert_eq!(stats.len(), 10);
+        assert!(stats.iter().all(|s| s.riot_id != "Spectator#NA1"));
+    }
+
+    #[tokio::test]
+    async fn stats_are_sorted_by_riot_id() {
+        let (_dir, pool) = test_db().await;
+        let game = sample_game();
+        register_players(&pool, &game, 0).await;
+        save_game(&pool, &game).await.unwrap();
+
+        let stats = player_stats(&pool).await.unwrap();
+
+        let names: Vec<&str> = stats.iter().map(|s| s.riot_id.as_str()).collect();
+        let mut sorted = names.clone();
+        sorted.sort_by_key(|n| n.to_lowercase());
+        assert_eq!(names, sorted);
+    }
+
+    fn stats(games: i64, wins: i64, kills: i64, deaths: i64, assists: i64) -> PlayerStats {
+        PlayerStats {
+            riot_id: "Alex#NA1".to_string(),
+            games,
+            wins,
+            kills,
+            deaths,
+            assists,
+        }
+    }
+
+    #[test]
+    fn stats_kda_uses_totals() {
+        // (6 + 4) / 4 = 2.5, not an average of per-game ratios
+        assert!((stats(2, 1, 6, 4, 4).kda() - 2.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stats_kda_handles_zero_deaths() {
+        assert!((stats(1, 1, 3, 0, 7).kda() - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stats_win_rate() {
+        assert!((stats(4, 3, 0, 0, 0).win_rate() - 0.75).abs() < 1e-9);
+        assert_eq!(stats(0, 0, 0, 0, 0).win_rate(), 0.0);
     }
 }

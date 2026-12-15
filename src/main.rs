@@ -76,6 +76,9 @@ async fn handle_save_game(pool: &SqlitePool, path: &str) {
 
     match db::save_game(pool, &game).await {
         Ok(id) => println!("Game saved with ID: {}", id),
+        Err(SaveError::DuplicateGame(bot_game_id)) => {
+            println!("Game {} was already saved.", bot_game_id);
+        }
         Err(SaveError::UnknownPlayer(player_name)) => {
             println!("Error: Unknown player - {}", player_name);
         }

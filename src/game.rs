@@ -78,6 +78,7 @@ pub struct Game {
     pub winning_team: Team,
     pub duration_seconds: u32,
     pub played_at: i64,
+    pub bot_game_id: String,
 }
 
 impl Game {
@@ -91,6 +92,11 @@ impl Game {
         total_kills
     }
     pub fn validate(&self) -> Result<(), String> {
+        // Validate that game ID cannot be empty
+        if self.bot_game_id.trim().is_empty() {
+            return Err("Game ID cannot be empty.".to_string());
+        }
+
         // Validate that each team has exactly 5 players and one player for each role
         for team in [Team::Blue, Team::Red] {
             let p_count = self.performances.iter().filter(|p| p.team == team).count();
@@ -182,6 +188,7 @@ mod tests {
             winning_team: Team::Blue,
             duration_seconds: 1800,
             played_at: 1795824000,
+            bot_game_id: "abc123".to_string(),
         }
     }
 
@@ -243,6 +250,13 @@ mod tests {
     }
 
     #[test]
+    fn rejects_empty_game_id() {
+        let mut game = valid_game();
+        game.bot_game_id = "".to_string();
+        assert_error(&game, "Game ID cannot be empty");
+    }
+
+    #[test]
     fn team_kills_only_counts_requested_team() {
         let mut game = valid_game();
         game.performances[0].kills = 10;
@@ -269,6 +283,7 @@ mod tests {
       "winning_team": "Blue",
       "duration_seconds": 1800,
       "played_at": 1795824000,
+      "bot_game_id": "abc123",
       "performances": [
         {"name": "BlueTop#NA1", "role": "Top", "champion": "Darius", "team": "Blue", "kills": 3, "deaths": 1, "assists": 5, "gold": 12000},
         {"name": "BlueJungle#NA1", "role": "Jungle", "champion": "Lee Sin", "team": "Blue", "kills": 2, "deaths": 2, "assists": 8, "gold": 11000},
@@ -379,5 +394,26 @@ mod tests {
             "unexpected error: {}",
             error
         );
+    }
+
+    #[test]
+    fn parses_the_bot_game_id() {
+        let game = parse_game(SAMPLE_JSON).unwrap();
+        assert_eq!(game.bot_game_id, "abc123");
+    }
+
+    #[test]
+    fn rejects_a_game_without_a_bot_game_id() {
+        let json = SAMPLE_JSON.replace("\"bot_game_id\": \"abc123\",", "");
+        let error = parse_game(&json).unwrap_err();
+        assert!(error.contains("bot_game_id"), "unexpected error: {}", error);
+    }
+
+    #[test]
+    fn validate_rejects_a_blank_bot_game_id() {
+        let mut game = parse_game(SAMPLE_JSON).unwrap();
+        game.bot_game_id = "   ".to_string();
+        let error = game.validate().unwrap_err();
+        assert!(error.contains("Game ID"), "unexpected error: {}", error);
     }
 }
