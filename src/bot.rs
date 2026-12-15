@@ -199,6 +199,66 @@ impl BotClient {
     }
 }
 
+
+// ---------- one player's live stats (MMR, MVP votes) ----------
+
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct BotPool {
+    #[serde(default)]
+    pub queue_channel_id: Option<String>,
+    #[serde(default)]
+    pub mmr: f64,
+    #[serde(default)]
+    pub mvp_votes: i64,
+    #[serde(default)]
+    pub wins: i64,
+    #[serde(default)]
+    pub losses: i64,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct BotProfile {
+    #[serde(default)]
+    pub pools: Vec<BotPool>,
+}
+
+impl BotProfile {
+    /// The pool for our queue channel (the server's own MMR pool).
+    pub fn pool_for(&self, queue_channel_id: &str) -> Option<&BotPool> {
+        self.pools
+            .iter()
+            .find(|pool| pool.queue_channel_id.as_deref() == Some(queue_channel_id))
+    }
+}
+
+pub fn parse_profile(body: &str) -> Result<BotProfile, String> {
+    serde_json::from_str(body).map_err(|error| error.to_string())
+}
+
+pub fn player_url(base_url: &str, guild_id: &str, discord_id: &str) -> String {
+    format!(
+        "{}/guilds/{}/players/{}",
+        base_url.trim_end_matches('/'),
+        guild_id,
+        discord_id
+    )
+}
+
+impl BotClient {
+    pub async fn get_profile(&self, discord_id: &str) -> Result<BotProfile, BotError> {
+        let url = player_url(&self.base_url, &self.guild_id, discord_id);
+        let response = self.http.get(url).bearer_auth(&self.token).send().await?;
+        let status = response.status();
+        let body = response.text().await?;
+
+        if !status.is_success() {
+            return Err(BotError::Status(status.as_u16(), body));
+        }
+
+        parse_profile(&body).map_err(BotError::Parse)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,5 +597,41 @@ mod tests {
         m.season_number = None;
         assert!(m.in_season(None));
         assert!(!m.in_season(Some(1)), "a game outside any season is not in season 1");
+    }
+
+    const PROFILE: &str = r#"{
+      "discord_id": "100000000000000001", "name": "Ann",
+      "pools": [
+        {"game": "lol", "queue_channel_id": null, "is_unique": false, "wins": 0, "losses": 0,
+         "total_games": 0, "mvp_votes": 0, "mmr": 834, "rank": 0},
+        {"game": "lol", "queue_channel_id": "1000000000000000001", "is_unique": true, "wins": 7,
+         "losses": 3, "total_games": 10, "mvp_votes": 4, "mmr": 1651.5, "rank": 2}
+      ],
+      "games": [{"ign": "Ann#NA1", "most_played_role": "mid"}]
+    }"#;
+
+    #[test]
+    fn parses_a_player_profile_and_finds_our_pool() {
+        let profile = parse_profile(PROFILE).unwrap();
+        assert_eq!(profile.pools.len(), 2);
+        let pool = profile.pool_for("1000000000000000001").unwrap();
+        assert_eq!((pool.wins, pool.losses, pool.mvp_votes), (7, 3, 4));
+        assert_eq!(pool.mmr, 1651.5);
+        assert!(profile.pool_for("999").is_none());
+    }
+
+    #[test]
+    fn a_profile_without_pools_is_empty_not_an_error() {
+        let profile = parse_profile("{}").unwrap();
+        assert!(profile.pools.is_empty());
+        assert!(parse_profile("not json").is_err());
+    }
+
+    #[test]
+    fn builds_the_player_url() {
+        assert_eq!(
+            player_url("https://api.example.com/v1/", "42", "7"),
+            "https://api.example.com/v1/guilds/42/players/7"
+        );
     }
 }

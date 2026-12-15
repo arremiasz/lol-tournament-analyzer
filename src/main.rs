@@ -1,3 +1,4 @@
+mod boards;
 mod bot;
 mod db;
 mod game;
