@@ -1,8 +1,10 @@
+mod bot;
 mod db;
 mod game;
 mod rank;
 mod register;
 mod score;
+mod import;
 
 use db::SaveError;
 use db::add_player;
@@ -12,8 +14,14 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 
 #[tokio::main]
 async fn main() -> Result<(), sqlx::Error> {
+    dotenvy::dotenv().ok();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    if args.as_slice() == ["bot-matches"] {
+        handle_bot_matches().await;
+        return Ok(());
+    }
 
     let pool = db::connect("tracker.db").await?;
 
@@ -68,10 +76,52 @@ async fn main() -> Result<(), sqlx::Error> {
             println!("  list - List all registered players");
             println!("  save-game <path> - Save a game from a JSON file");
             println!("  stats - Show player statistics");
+            println!("  bot-matches - Fetch matches from the inhouse queue bot");
         }
     }
 
     Ok(())
+}
+
+async fn handle_bot_matches() {
+    let token = match std::env::var("INHOUSE_TOKEN") {
+        Ok(token) if !token.trim().is_empty() => token,
+        _ => {
+            println!("Missing required environment variable: INHOUSE_TOKEN");
+            return;
+        }
+    };
+    let guild_id = match std::env::var("INHOUSE_GUILD_ID") {
+        Ok(guild_id) if !guild_id.trim().is_empty() => guild_id,
+        _ => {
+            println!("Missing required environment variable: INHOUSE_GUILD_ID");
+            return;
+        }
+    };
+
+    let client = bot::BotClient::new(token, guild_id);
+    match client.fetch_matches_since(0).await {
+        Ok(matches) => {
+            for game in matches {
+                match game.winning_team() {
+                    Ok(team) => println!("{} {} {:?}", game.game_id, game.time, team),
+                    Err(error) => println!(
+                        "{} {} - Error determining winning team: {}",
+                        game.game_id, game.time, error
+                    ),
+                }
+            }
+        }
+        Err(bot::BotError::Http(error)) => {
+            println!("Error requesting bot matches: {}", error);
+        }
+        Err(bot::BotError::Status(status, body)) => {
+            println!("Bot API returned HTTP {}: {}", status, body);
+        }
+        Err(bot::BotError::Parse(error)) => {
+            println!("Error parsing bot matches: {}", error);
+        }
+    }
 }
 
 async fn handle_register(

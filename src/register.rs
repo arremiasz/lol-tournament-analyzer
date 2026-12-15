@@ -25,7 +25,9 @@ pub async fn register_player(
             riot_id
         )));
     }
-    if !(17..=20).contains(&discord_id.trim().len()) || !discord_id.trim().chars().all(|c| c.is_ascii_digit()) {
+    if !(17..=20).contains(&discord_id.trim().len())
+        || !discord_id.trim().chars().all(|c| c.is_ascii_digit())
+    {
         return Err(RegisterError::InvalidDiscordId(format!(
             "Invalid Discord ID: {}. Expected a numeric string of length 17-20.",
             discord_id
