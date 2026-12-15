@@ -57,11 +57,13 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 1000px) { .review { grid-template-columns: 1fr; } }
 .shot { position: sticky; top: 64px; }
 @media (max-width: 1000px) { .shot { position: static; } }
-.shotbox { border: 2px dashed var(--line); border-radius: 10px; min-height: 220px; display: flex;
-  align-items: center; justify-content: center; text-align: center; padding: 12px; color: var(--muted); overflow: auto; max-height: 78vh; }
+.shotbox { border: 2px dashed var(--line); border-radius: 10px; min-height: 220px; overflow: auto; max-height: 78vh; }
+.shotbox.has { border-style: solid; padding: 0; }
+.shotbox .empty { text-align: center; color: var(--muted); padding: 60px 14px; }
 .shotbox.over { border-color: var(--accent); }
-.shotbox img { width: 100%; display: block; cursor: zoom-in; border-radius: 6px; }
-.shotbox.zoom img { width: 190%; max-width: none; cursor: zoom-out; }
+.shotbox img { width: 100%; display: block; cursor: zoom-in; }
+.shotbox.zoom img { width: 220%; max-width: none; cursor: zoom-out; }
+.shotnote { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
 /* scoreboard-style team tables */
 .team { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; background: var(--panel); }
@@ -259,13 +261,29 @@ async function renderReview(gameId) {
   const fileInput = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", style: "display:none", onchange: () => fileInput.files[0] && takeImage(fileInput.files[0]) });
 
   function showEmptyShot() {
-    shotBox.replaceChildren(el("div", {}, el("p", { text: "Drop the post-game screenshot here, paste it (Ctrl+V), or" }),
+    shotBox.classList.remove("has", "zoom");
+    shotBox.replaceChildren(el("div", { class: "empty" }, el("p", { text: "Drop the post-game screenshot here, paste it (Ctrl+V), or" }),
       el("button", { onclick: () => fileInput.click() }, "Choose a file")));
   }
   function showShot() {
-    shotBox.replaceChildren(el("img", { src: imageUrl, alt: "post-game screenshot", title: "Click to zoom", onclick: () => shotBox.classList.toggle("zoom") }));
+    shotBox.classList.add("has");
+    shotBox.classList.remove("zoom");
+    const img = el("img", { src: imageUrl, alt: "post-game screenshot", title: "Click to zoom in or out" });
+    // zoom toward the spot that was clicked, and keep it scrollable from the left edge
+    img.addEventListener("click", e => {
+      const rect = img.getBoundingClientRect();
+      const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
+      const zooming = !shotBox.classList.contains("zoom");
+      shotBox.classList.toggle("zoom", zooming);
+      if (zooming) {
+        shotBox.scrollLeft = fx * img.offsetWidth - shotBox.clientWidth / 2;
+        shotBox.scrollTop = fy * img.offsetHeight - shotBox.clientHeight / 2;
+      } else { shotBox.scrollLeft = 0; shotBox.scrollTop = 0; }
+    });
+    shotBox.replaceChildren(img);
   }
-  showEmptyShot();
+  if (game.screenshot_version) { imageUrl = "/api/games/" + encodeURIComponent(gameId) + "/screenshot?v=" + game.screenshot_version; showShot(); }
+  else showEmptyShot();
   shotBox.addEventListener("dragover", e => { e.preventDefault(); shotBox.classList.add("over"); });
   shotBox.addEventListener("dragleave", () => shotBox.classList.remove("over"));
   shotBox.addEventListener("drop", e => { e.preventDefault(); shotBox.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) takeImage(f); });
@@ -277,7 +295,7 @@ async function renderReview(gameId) {
   window.addEventListener("hashchange", () => document.removeEventListener("paste", onPaste), { once: true });
 
   async function takeImage(file) {
-    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    if (imageUrl && imageUrl.startsWith("blob:")) URL.revokeObjectURL(imageUrl);
     imageUrl = URL.createObjectURL(file);
     showShot();
     status.replaceChildren(el("div", { class: "msg info" }, el("span", { class: "spinner" }), "Reading the screenshot…"));

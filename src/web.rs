@@ -46,7 +46,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/games", get(games))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
-        .route("/api/games/{bot_game_id}/screenshot", post(screenshot))
+        .route(
+            "/api/games/{bot_game_id}/screenshot",
+            post(screenshot).get(screenshot_image),
+        )
         .route("/api/games/{bot_game_id}/check", post(check))
         .route("/api/games/{bot_game_id}/stats", post(confirm_stats))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
@@ -141,6 +144,7 @@ async fn games(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
                 "winning_team": g.winning_team,
                 "duration_seconds": g.duration_seconds,
                 "has_stats": g.has_stats,
+            "screenshot_version": g.screenshot_saved_at,
             }))
             .collect::<Vec<_>>()
     )))
@@ -345,13 +349,6 @@ async fn screenshot(
     let roster = db::game_roster(&state.pool, &bot_game_id)
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
-    let vision = state.vision.as_ref().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "no ANTHROPIC_API_KEY is configured",
-        )
-    })?;
-
     let mut image = None;
     while let Some(field) = multipart
         .next_field()
@@ -372,13 +369,56 @@ async fn screenshot(
             "send the picture in a form field named image",
         )
     })?;
+    let media_type = vision::media_type_of(&image).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "the file is not a PNG, JPEG or WebP image",
+        )
+    })?;
 
+    // keep the picture with the game first, so it stays even if reading it fails
+    match db::save_screenshot(&state.pool, &bot_game_id, media_type, &image).await {
+        Ok(()) => {}
+        Err(StatsError::UnknownGame(_)) => {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such game"));
+        }
+        Err(StatsError::Database(error)) => return Err(error.into()),
+        Err(StatsError::Invalid(message)) => {
+            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message));
+        }
+    }
+
+    let vision = state.vision.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no ANTHROPIC_API_KEY is configured",
+        )
+    })?;
     let reading = vision
         .read_screenshot(&image)
         .await
         .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, e.to_string()))?;
     let review = vision::review(&reading, &roster_players(&roster));
     Ok(Json(review_json(&review, &roster)))
+}
+
+/// The saved screenshot. Open like the rest of the reads, because an <img> tag cannot send a password.
+async fn screenshot_image(
+    State(state): State<Shared>,
+    Path(bot_game_id): Path<String>,
+) -> Result<Response, ApiError> {
+    match db::get_screenshot(&state.pool, &bot_game_id).await? {
+        Some((media_type, bytes)) => Ok((
+            [
+                ("content-type", media_type),
+                ("x-content-type-options", "nosniff".to_string()),
+                ("cache-control", "private, max-age=0, must-revalidate".to_string()),
+            ],
+            bytes,
+        )
+            .into_response()),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, "no screenshot saved")),
+    }
 }
 
 /// Runs the saving checks without saving, so the page can show problems while the person types.
@@ -702,20 +742,76 @@ mod tests {
         );
     }
 
+    const PNG_HEAD: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 1, 2, 3];
+
+    fn multipart_request(path: &str, password: Option<&str>, file: &[u8]) -> Request<Body> {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            b"--X\r\nContent-Disposition: form-data; name=\"image\"; filename=\"s.png\"\r\nContent-Type: image/png\r\n\r\n",
+        );
+        body.extend_from_slice(file);
+        body.extend_from_slice(b"\r\n--X--\r\n");
+        let mut builder = Request::post(path).header("content-type", "multipart/form-data; boundary=X");
+        if let Some(pw) = password {
+            builder = builder.header("authorization", format!("Bearer {}", pw));
+        }
+        builder.body(Body::from(body)).unwrap()
+    }
+
     #[tokio::test]
-    async fn screenshot_without_a_vision_key_is_503_and_unknown_game_is_404() {
+    async fn without_a_vision_key_the_picture_is_kept_but_reading_it_is_503() {
         let (_d, state, _) = setup().await;
-        let multipart = |path: &str| {
-            Request::post(path)
-                .header("authorization", format!("Bearer {}", PASSWORD))
-                .header("content-type", "multipart/form-data; boundary=X")
-                .body(Body::from("--X--\r\n"))
-                .unwrap()
-        };
-        let (status, _) = call(&state, multipart("/api/games/g1/screenshot")).await;
+        let (status, _) =
+            call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        let (status, _) = call(&state, multipart("/api/games/nope/screenshot")).await;
+        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_some(), "kept for hand entry");
+    }
+
+    #[tokio::test]
+    async fn a_screenshot_for_an_unknown_game_is_404() {
+        let (_d, state, _) = setup().await;
+        let (status, _) =
+            call(&state, multipart_request("/api/games/nope/screenshot", Some(PASSWORD), PNG_HEAD)).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn uploading_needs_the_password_and_saves_nothing_without_it() {
+        let (_d, state, _) = setup().await;
+        let (status, _) = call(&state, multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn something_that_is_not_an_image_is_refused_and_not_stored() {
+        let (_d, state, _) = setup().await;
+        let (status, _) = call(
+            &state,
+            multipart_request("/api/games/g1/screenshot", Some(PASSWORD), b"<html><script>alert(1)</script>"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn the_saved_picture_is_served_back_with_its_type() {
+        let (_d, state, _) = setup().await;
+        let (status, _) = call(&state, get_req("/api/games/g1/screenshot")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+
+        let response = router(state.clone()).oneshot(get_req("/api/games/g1/screenshot")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&bytes[..], PNG_HEAD);
+
+        let (_, games) = call(&state, get_req("/api/games")).await;
+        assert!(games[0]["screenshot_version"].is_number());
     }
 
     // --- the review shown to the person ---

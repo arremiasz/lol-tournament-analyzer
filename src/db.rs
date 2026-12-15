@@ -104,6 +104,19 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
     .execute(&pool)
     .await?;
 
+    sqlx::query(
+        "
+        CREATE TABLE IF NOT EXISTS game_screenshots (
+            game_id INTEGER PRIMARY KEY REFERENCES games(id),
+            media_type TEXT NOT NULL CHECK (media_type IN ('image/png', 'image/jpeg', 'image/webp')),
+            image BLOB NOT NULL,
+            saved_at INTEGER NOT NULL
+        );
+        ",
+    )
+    .execute(&pool)
+    .await?;
+
     Ok(pool)
 }
 
@@ -299,6 +312,8 @@ pub struct GameSummary {
     pub duration_seconds: Option<i64>,
     /// True once screenshot stats were applied.
     pub has_stats: bool,
+    /// When the saved screenshot was stored (unix seconds), if there is one.
+    pub screenshot_saved_at: Option<i64>,
 }
 
 /// Newest game first.
@@ -306,7 +321,8 @@ pub async fn list_games(pool: &SqlitePool) -> Result<Vec<GameSummary>, sqlx::Err
     let rows = sqlx::query(
         "SELECT g.bot_game_id, g.played_at, g.winning_team, g.duration_seconds,
                 (SELECT COUNT(*) FROM game_players gp
-                 WHERE gp.game_id = g.id AND gp.kills IS NOT NULL) AS with_stats
+                 WHERE gp.game_id = g.id AND gp.kills IS NOT NULL) AS with_stats,
+                (SELECT s.saved_at FROM game_screenshots s WHERE s.game_id = g.id) AS shot_at
          FROM games g
          ORDER BY g.played_at DESC, g.id DESC",
     )
@@ -322,9 +338,61 @@ pub async fn list_games(pool: &SqlitePool) -> Result<Vec<GameSummary>, sqlx::Err
             winning_team: row.try_get("winning_team")?,
             duration_seconds: row.try_get("duration_seconds")?,
             has_stats: with_stats > 0,
+            screenshot_saved_at: row.try_get("shot_at")?,
         });
     }
     Ok(games)
+}
+
+/// Keeps the post-game screenshot with the game. A new one replaces the old one.
+pub async fn save_screenshot(
+    pool: &SqlitePool,
+    bot_game_id: &str,
+    media_type: &str,
+    image: &[u8],
+) -> Result<(), StatsError> {
+    let game = sqlx::query("SELECT id FROM games WHERE bot_game_id = ?")
+        .bind(bot_game_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(game) = game else {
+        return Err(StatsError::UnknownGame(bot_game_id.to_string()));
+    };
+    let game_id: i64 = game.try_get("id")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    sqlx::query(
+        "INSERT INTO game_screenshots (game_id, media_type, image, saved_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(game_id) DO UPDATE SET
+           media_type = excluded.media_type, image = excluded.image, saved_at = excluded.saved_at",
+    )
+    .bind(game_id)
+    .bind(media_type)
+    .bind(image)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The saved screenshot as (media type, bytes), if the game has one.
+pub async fn get_screenshot(
+    pool: &SqlitePool,
+    bot_game_id: &str,
+) -> Result<Option<(String, Vec<u8>)>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT s.media_type, s.image FROM game_screenshots s
+         JOIN games g ON g.id = s.game_id WHERE g.bot_game_id = ?",
+    )
+    .bind(bot_game_id)
+    .fetch_optional(pool)
+    .await?;
+    match row {
+        Some(row) => Ok(Some((row.try_get("media_type")?, row.try_get("image")?))),
+        None => Ok(None),
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -770,6 +838,7 @@ mod tests {
         let query = match table {
             "games" => "SELECT COUNT(*) AS n FROM games",
             "game_players" => "SELECT COUNT(*) AS n FROM game_players",
+            "game_screenshots" => "SELECT COUNT(*) AS n FROM game_screenshots",
             _ => panic!("unknown table: {}", table),
         };
         sqlx::query(query)
@@ -1622,5 +1691,84 @@ mod tests {
             (first.kills, first.deaths, first.assists, first.gold),
             (Some(3), Some(3), Some(5), Some(10_000))
         );
+    }
+
+    // --- saved screenshots ---
+
+    #[tokio::test]
+    async fn a_game_has_no_screenshot_until_one_is_saved() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        assert!(get_screenshot(&pool, "bot-1").await.unwrap().is_none());
+        assert_eq!(list_games(&pool).await.unwrap()[0].screenshot_saved_at, None);
+    }
+
+    #[tokio::test]
+    async fn a_saved_screenshot_comes_back_unchanged() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        let bytes: Vec<u8> = (0..=255u8).cycle().take(100_000).collect(); // every byte value, incl. zeros
+
+        save_screenshot(&pool, "bot-1", "image/png", &bytes).await.unwrap();
+
+        let (media_type, saved) = get_screenshot(&pool, "bot-1").await.unwrap().unwrap();
+        assert_eq!(media_type, "image/png");
+        assert_eq!(saved, bytes);
+        assert!(list_games(&pool).await.unwrap()[0].screenshot_saved_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_new_screenshot_replaces_the_old_one() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        save_screenshot(&pool, "bot-1", "image/png", &[1, 2, 3]).await.unwrap();
+        save_screenshot(&pool, "bot-1", "image/jpeg", &[9, 9]).await.unwrap();
+
+        let (media_type, saved) = get_screenshot(&pool, "bot-1").await.unwrap().unwrap();
+        assert_eq!((media_type.as_str(), saved), ("image/jpeg", vec![9, 9]));
+        assert_eq!(count_rows(&pool, "game_screenshots").await, 1);
+    }
+
+    #[tokio::test]
+    async fn screenshots_are_kept_per_game() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("one", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("two", &ids)).await.unwrap();
+        save_screenshot(&pool, "one", "image/png", &[1]).await.unwrap();
+        save_screenshot(&pool, "two", "image/png", &[2]).await.unwrap();
+        assert_eq!(get_screenshot(&pool, "one").await.unwrap().unwrap().1, vec![1]);
+        assert_eq!(get_screenshot(&pool, "two").await.unwrap().unwrap().1, vec![2]);
+    }
+
+    #[tokio::test]
+    async fn saving_a_screenshot_for_an_unknown_game_fails() {
+        let (_dir, pool) = test_db().await;
+        let result = save_screenshot(&pool, "nope", "image/png", &[1]).await;
+        assert!(matches!(result, Err(StatsError::UnknownGame(_))));
+    }
+
+    #[tokio::test]
+    async fn only_image_types_can_be_stored() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        let result = save_screenshot(&pool, "bot-1", "text/html", b"<script>").await;
+        assert!(matches!(result, Err(StatsError::Database(_))));
+        assert!(get_screenshot(&pool, "bot-1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn applying_stats_keeps_the_screenshot() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        save_screenshot(&pool, "bot-1", "image/png", &[1, 2, 3]).await.unwrap();
+        apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
+        apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
+        assert_eq!(get_screenshot(&pool, "bot-1").await.unwrap().unwrap().1, vec![1, 2, 3]);
     }
 }
