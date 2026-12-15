@@ -333,6 +333,12 @@ pub struct RosterEntry {
     pub riot_id: String,
     pub team: TeamSide,
     pub role: String,
+    /// Saved screenshot stats, empty until stats were applied.
+    pub champion: Option<String>,
+    pub kills: Option<i64>,
+    pub deaths: Option<i64>,
+    pub assists: Option<i64>,
+    pub gold: Option<i64>,
 }
 
 /// The ten players of a game with their side and role (both from the bot).
@@ -349,7 +355,8 @@ pub async fn game_roster(
     let game_id: i64 = game.try_get("id")?;
 
     let rows = sqlx::query(
-        "SELECT gp.player_id, p.riot_id, gp.team, gp.role
+        "SELECT gp.player_id, p.riot_id, gp.team, gp.role,
+                gp.champion, gp.kills, gp.deaths, gp.assists, gp.gold
          FROM game_players gp JOIN players p ON p.id = gp.player_id
          WHERE gp.game_id = ?
          ORDER BY gp.team, CASE gp.role WHEN 'Top' THEN 1 WHEN 'Jungle' THEN 2
@@ -371,6 +378,11 @@ pub async fn game_roster(
                 TeamSide::Red
             },
             role: row.try_get("role")?,
+            champion: row.try_get("champion")?,
+            kills: row.try_get("kills")?,
+            deaths: row.try_get("deaths")?,
+            assists: row.try_get("assists")?,
+            gold: row.try_get("gold")?,
         });
     }
     Ok(Some(roster))
@@ -1590,5 +1602,25 @@ mod tests {
     async fn roster_of_an_unknown_game_is_none() {
         let (_dir, pool) = test_db().await;
         assert!(game_roster(&pool, "nope").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn roster_has_no_stats_before_they_are_applied_and_the_saved_ones_after() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+
+        let before = game_roster(&pool, "bot-1").await.unwrap().unwrap();
+        assert!(before.iter().all(|r| r.champion.is_none() && r.kills.is_none() && r.gold.is_none()));
+
+        apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
+
+        let after = game_roster(&pool, "bot-1").await.unwrap().unwrap();
+        let first = after.iter().find(|r| r.player_id == ids[0]).unwrap();
+        assert_eq!(first.champion.as_deref(), Some("Champ0"));
+        assert_eq!(
+            (first.kills, first.deaths, first.assists, first.gold),
+            (Some(3), Some(3), Some(5), Some(10_000))
+        );
     }
 }

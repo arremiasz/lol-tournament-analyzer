@@ -153,6 +153,8 @@ fn roster_json(roster: &[RosterEntry]) -> Value {
             .map(|r| json!({
                 "player_id": r.player_id, "riot_id": r.riot_id,
                 "team": format!("{:?}", r.team), "role": r.role,
+                "champion": r.champion, "kills": r.kills, "deaths": r.deaths,
+                "assists": r.assists, "gold": r.gold,
             }))
             .collect::<Vec<_>>()
     )
@@ -727,6 +729,11 @@ mod tests {
                 riot_id: format!("Player{}#NA1", i),
                 team: if i < 5 { Team::Blue } else { Team::Red },
                 role: "Top".to_string(),
+                champion: None,
+                kills: None,
+                deaths: None,
+                assists: None,
+                gold: None,
             })
             .collect();
         let rows = ids
@@ -870,5 +877,20 @@ mod tests {
         let (status, _) =
             call(&state, post_json("/api/games/nope/check", Some(PASSWORD), confirmed_body(&ids))).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_roster_route_returns_saved_stats_for_editing() {
+        let (_d, state, ids) = setup().await;
+        let (_, before) = call(&state, get_req("/api/games/g1/roster")).await;
+        assert!(before[0]["kills"].is_null() && before[0]["champion"].is_null());
+
+        call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), confirmed_body(&ids))).await;
+
+        let (_, after) = call(&state, get_req("/api/games/g1/roster")).await;
+        let saved: Vec<&Value> = after.as_array().unwrap().iter().filter(|r| r["player_id"] == ids[0]).collect();
+        assert_eq!(saved[0]["champion"], "Champ0");
+        assert_eq!(saved[0]["kills"], 3);
+        assert_eq!(saved[0]["gold"], 10_000);
     }
 }

@@ -296,7 +296,7 @@ async function renderReview(gameId) {
     model.duration = fmtDuration(r.duration_seconds);
     model.rows = r.rows.map(x => ({
       player_id: x.player_id, screen_name: x.screen_name,
-      champion: x.champion && x.champion !== "Unknown" ? x.champion : "",
+      champion: "", // always typed by hand
       kills: x.kills ?? "", deaths: x.deaths ?? "", assists: x.assists ?? "", gold: x.gold ?? "",
     }));
     while (model.rows.length < 10) model.rows.push(blankRow());
@@ -437,11 +437,18 @@ async function renderReview(gameId) {
     }
   }
 
+  // editing a game that already has stats: start from what was saved, Blue side first, in role order
+  if (game.has_stats) {
+    model.rows = roster.map(r => ({
+      player_id: r.player_id, screen_name: "", champion: r.champion || "",
+      kills: r.kills ?? "", deaths: r.deaths ?? "", assists: r.assists ?? "", gold: r.gold ?? "",
+    }));
+  }
   buildForm();
   put(view, 
-    el("div", { class: "row spread" }, el("h2", {}, "Add stats · " + fmtDate(game.played_at || 0)),
+    el("div", { class: "row spread" }, el("h2", {}, (game.has_stats ? "Edit stats · " : "Add stats · ") + fmtDate(game.played_at || 0)),
       el("button", { class: "ghost", onclick: () => fileInput.click() }, "Choose another screenshot")),
-    game.has_stats ? msg("warn", "This game already has stats. Confirming replaces them.") : null,
+    game.has_stats ? msg("info", "Showing the saved stats. Change what is wrong and confirm. A new screenshot replaces the whole table.") : null,
     status, fileInput,
     el("div", { class: "review" }, el("div", { class: "shot card" }, shotBox), el("div", {}, formHost)));
 }
