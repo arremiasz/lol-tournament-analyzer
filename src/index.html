@@ -3,44 +3,49 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
 <title>In-house tracker</title>
 <style>
 :root {
-  --bg: #f6f7f9; --panel: #ffffff; --text: #1c2330; --muted: #667085; --line: #dde1e8;
-  --accent: #2f5fd0; --blue: #2f6fd0; --red: #cc3b3b; --good: #1d8a4e; --warn: #b7791f; --bad: #c62828;
-  --warn-bg: #fff6e0; --bad-bg: #fdecec; --good-bg: #e8f6ee; --field: #ffffff;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #12151b; --panel: #1b2029; --text: #e6e9ef; --muted: #98a1b3; --line: #2b323f;
-    --accent: #6c93f0; --blue: #5b93ee; --red: #ee6a6a; --good: #4cc27f; --warn: #e0a84a; --bad: #ee6a6a;
-    --warn-bg: #3a3017; --bad-bg: #3d1e20; --good-bg: #173325; --field: #12151b;
-  }
+  color-scheme: dark;
+  --bg: #0c0f14; --panel: #141922; --panel2: #1a202b; --text: #e8ebf1; --muted: #8b94a7; --line: #242b38;
+  --accent: #6c93f0; --blue: #5b93ee; --red: #ee6a6a; --good: #4cc27f; --warn: #e0a84a; --bad: #ee6a6a;
+  --warn-bg: #3a3017; --bad-bg: #3d1e20; --good-bg: #173325; --field: #0f131a;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px;
-  display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; position: sticky; top: 0; z-index: 5; }
-header h1 { font-size: 17px; margin: 0; }
+a { color: var(--accent); }
+header { background: rgba(12,15,20,.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); padding: 10px 16px;
+  display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; position: sticky; top: 0; z-index: 20; }
+header h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
 nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
-nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; }
-nav a.on { background: var(--accent); color: #fff; }
-.pw { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 13px; }
-.pw input { width: 150px; }
-main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+nav a { padding: 6px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; }
+nav a:hover { color: var(--text); background: var(--panel2); }
+nav a.on { background: var(--accent); color: #0c0f14; }
+.adminbar { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--good); }
+main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 h2 { font-size: 18px; margin: 0 0 10px; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+h3 { font-size: 15px; margin: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
 input, select, button { font: inherit; color: var(--text); }
 input, select { background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; min-width: 0; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+button { background: var(--accent); color: #0c0f14; border: 0; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
 button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 600; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: var(--panel2); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; }
+th.sort { cursor: pointer; user-select: none; }
+th.sort:hover { color: var(--text); }
+th.sort .arrow { opacity: .35; margin-left: 4px; font-size: 10px; }
+th.sort[aria-sort] .arrow { opacity: 1; color: var(--accent); }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.tablewrap { overflow-x: auto; }
 .muted { color: var(--muted); }
 .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .badge.done { color: var(--good); border-color: var(--good); }
@@ -48,9 +53,60 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .msg.bad { background: var(--bad-bg); color: var(--bad); }
 .msg.warn { background: var(--warn-bg); color: var(--warn); }
 .msg.good { background: var(--good-bg); color: var(--good); }
-.msg.info { background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.msg.info { background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .spread { justify-content: space-between; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+ul.plain { margin: 4px 0; padding-left: 20px; }
+
+/* profile pictures */
+.av { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%;
+  background: var(--panel2); color: var(--muted); font-weight: 700; overflow: hidden; vertical-align: middle; }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.who span.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* home */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: inherit; text-decoration: none; display: block; }
+a.tile:hover { border-color: var(--accent); }
+.tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+.tile .v { font-size: 22px; font-weight: 700; margin-top: 4px; }
+.tile .s { font-size: 13px; color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.grid2 .card { margin-bottom: 0; }
+@media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+.grid2 { margin-bottom: 14px; }
+.mini { list-style: none; margin: 8px 0 0; padding: 0; }
+.mini li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.mini li:last-child { border-bottom: 0; }
+.mini .rk { width: 20px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.mini .val { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cardhead { display: flex; justify-content: space-between; align-items: baseline; }
+.cardhead a { font-size: 13px; text-decoration: none; }
+
+/* graph */
+.graphtools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { background: transparent; color: var(--muted); border-radius: 0; padding: 5px 12px; font-weight: 500; }
+.seg button.on { background: var(--accent); color: #0c0f14; font-weight: 700; }
+.graphhost { position: relative; touch-action: pan-y; }
+.graphhost svg { display: block; width: 100%; }
+.tip { position: absolute; pointer-events: none; background: #0c0f14; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px;
+  min-width: 190px; max-width: 260px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 5; font-size: 13px; }
+.tip .t { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+.tip .big { font-size: 20px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .seg button { padding: 5px 8px; font-size: 13px; white-space: nowrap; } }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 99px;
+  background: transparent; color: var(--text); font-weight: 500; font-size: 13px; }
+.chip.on { background: var(--panel2); }
+.chip.dim { opacity: .45; }
+.axis text { fill: var(--muted); font-size: 11px; }
+.gridline { stroke: var(--line); stroke-width: 1; }
 
 /* review layout: picture on the left, form on the right */
 .review { display: grid; grid-template-columns: minmax(300px, 1.05fr) minmax(420px, 1fr); gap: 16px; align-items: start; }
@@ -93,7 +149,7 @@ ul.plain { margin: 4px 0; padding-left: 20px; }
 <header>
   <h1>In-house tracker</h1>
   <nav id="nav"></nav>
-  <label class="pw">Password <input id="pw" type="password" autocomplete="current-password" placeholder="needed to save"></label>
+  <div class="adminbar" id="adminbar"></div>
 </header>
 <main id="view"></main>
 
@@ -116,71 +172,523 @@ function el(tag, props, ...kids) {
   }
   return node;
 }
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, props, ...kids) {
+  const node = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid) node.append(kid);
+  return node;
+}
 const shortName = id => String(id).split("#")[0];
 const fmtDate = unix => new Date(unix * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const fmtDuration = s => s == null ? "" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const signed = (n, d = 0) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(d);
 const view = document.getElementById("view");
-const pwBox = document.getElementById("pw");
-try { pwBox.value = sessionStorage.getItem("pw") || ""; } catch (e) {}
-pwBox.addEventListener("input", () => { try { sessionStorage.setItem("pw", pwBox.value); } catch (e) {} });
-
-async function api(path, options = {}) {
-  const headers = Object.assign({}, options.headers || {});
-  if (pwBox.value) headers["Authorization"] = "Bearer " + pwBox.value;
-  const res = await fetch(path, Object.assign({}, options, { headers }));
-  let body = null;
-  try { body = await res.json(); } catch (e) {}
-  if (!res.ok) {
-    const why = res.status === 401 ? "Wrong or missing password (top right)." : (body && body.error) || ("Request failed (" + res.status + ")");
-    throw new Error(why);
-  }
-  return body;
-}
 function put(node, ...kids) {
   node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
 }
 const msg = (kind, text) => el("div", { class: "msg " + kind, text });
 
-// ---------- champion suggestions (optional; typing any name still works) ----------
+// ---------- the owner key ----------
+// Normal visitors never see a password box. The owner opens /?key=... once; the page keeps the key
+// in this browser, removes it from the address bar, and checks it with the server.
+let adminKey = "";
+let isAdmin = false;
+function storedKey() { try { return localStorage.getItem("tracker_key") || ""; } catch (e) { return ""; } }
+function storeKey(k) { try { k ? localStorage.setItem("tracker_key", k) : localStorage.removeItem("tracker_key"); } catch (e) {} }
+async function initAdmin() {
+  const params = new URLSearchParams(location.search);
+  const fromUrl = params.get("key");
+  if (params.has("key")) {
+    params.delete("key");
+    const rest = params.toString();
+    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  }
+  const candidate = fromUrl || storedKey();
+  if (!candidate) return;
+  try {
+    const res = await fetch("/api/auth", { method: "POST", headers: { Authorization: "Bearer " + candidate } });
+    if (res.ok) { adminKey = candidate; isAdmin = true; storeKey(candidate); }
+    else if (res.status === 401) storeKey("");
+  } catch (e) { /* offline: stay a normal viewer */ }
+}
+function renderAdminBar() {
+  put(document.getElementById("adminbar"), isAdmin ? [el("span", { text: "● Admin" }),
+    el("button", { class: "ghost", onclick: () => { storeKey(""); location.reload(); } }, "Sign out")] : null);
+}
+
+async function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (adminKey) headers["Authorization"] = "Bearer " + adminKey;
+  const res = await fetch(path, Object.assign({}, options, { headers }));
+  let body = null;
+  try { body = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    const why = res.status === 401 ? "That key was not accepted. Open the owner link again." : (body && body.error) || ("Request failed (" + res.status + ")");
+    throw new Error(why);
+  }
+  return body;
+}
+async function apiBlob(path) {
+  const res = await fetch(path, { headers: adminKey ? { Authorization: "Bearer " + adminKey } : {} });
+  if (!res.ok) throw new Error("Request failed (" + res.status + ")");
+  return await res.blob();
+}
+
+// ---------- players and pictures ----------
+let cards = {};            // id -> {id, riot_id, avatar_url}
+let cardByName = {};       // riot_id -> card
+async function loadPlayers() {
+  const list = await api("/api/players");
+  cards = Object.fromEntries(list.map(c => [c.id, c]));
+  cardByName = Object.fromEntries(list.map(c => [c.riot_id, c]));
+}
+function hueFor(id) { return Math.round((Number(id) * 137.508) % 360); }
+function colorFor(id) { return "hsl(" + hueFor(id) + " 72% 62%)"; }
+function avatar(card, size, fallbackName) {
+  const name = card ? shortName(card.riot_id) : shortName(fallbackName || "?");
+  const box = el("span", { class: "av", style: "width:" + size + "px;height:" + size + "px;font-size:" + Math.round(size * 0.45) + "px", text: name.slice(0, 1).toUpperCase() });
+  if (card && card.avatar_url) {
+    const img = el("img", { src: card.avatar_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => img.remove());
+    box.append(img);
+  }
+  return box;
+}
+function who(riotId) {
+  const card = cardByName[riotId];
+  return el("span", { class: "who", title: riotId }, avatar(card, 24, riotId), el("span", { class: "nm", text: shortName(riotId) }));
+}
+
+// ---------- champion suggestions (admin review page only; typing any name still works) ----------
 const champList = el("datalist", { id: "champs" });
 document.body.append(champList);
-(async () => {
+let champsLoaded = false;
+async function loadChampions() {
+  if (champsLoaded) return; champsLoaded = true;
   try {
     const versions = await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json();
     const data = await (await fetch("https://ddragon.leagueoflegends.com/cdn/" + versions[0] + "/data/en_US/champion.json")).json();
     for (const c of Object.values(data.data)) champList.append(el("option", { value: c.name }));
   } catch (e) { /* offline: free typing only */ }
-})();
+}
+
+// ---------- sortable tables ----------
+// columns: {label, num, get(row) -> sortable value, show(row) -> node or text, cls(row)}
+function sortableTable(columns, rows, initial) {
+  const state = { col: initial.col, desc: initial.desc };
+  const wrap = el("div", { class: "tablewrap" });
+  function draw() {
+    const col = columns[state.col];
+    const dir = state.desc ? -1 : 1;
+    const sorted = rows.slice().sort((a, b) => {
+      const x = col.get(a), y = col.get(b);
+      if (x === null || x === undefined) return (y === null || y === undefined) ? 0 : 1;   // empty values always last
+      if (y === null || y === undefined) return -1;
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
+    });
+    const head = el("tr", {}, columns.map((c, i) => el("th", {
+      class: "sort" + (c.num ? " n" : ""), "aria-sort": i === state.col ? (state.desc ? "descending" : "ascending") : null, tabindex: 0, role: "button",
+      onclick: () => { if (state.col === i) state.desc = !state.desc; else { state.col = i; state.desc = !!c.num && !c.asc; } draw(); },
+      onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.target.click(); } },
+    }, c.label, el("span", { class: "arrow", text: i === state.col ? (state.desc ? "▼" : "▲") : "⇅" }))));
+    wrap.replaceChildren(el("table", {}, el("thead", {}, head), el("tbody", {}, sorted.map(r => el("tr", {}, columns.map(c => {
+      const shown = c.show ? c.show(r) : c.get(r);
+      return el("td", { class: (c.num ? "n " : "") + (c.cls ? c.cls(r) : "") }, shown === null || shown === undefined ? "—" : shown);
+    }))))));
+  }
+  draw();
+  return wrap;
+}
 
 // ---------- navigation ----------
-const TABS = [["games", "Games"], ["standings", "Standings"], ["performance", "Performance"], ["mvp", "MVP"], ["vsseed", "Vs seed"]];
+const TABS = [["home", "Home"], ["standings", "Standings"], ["performance", "Performance"], ["mvp", "MVP"], ["vsseed", "Vs seed"], ["games", "Games"]];
 function renderNav(current) {
-  const nav = document.getElementById("nav");
-  nav.replaceChildren(...TABS.map(([id, label]) => el("a", { href: "#" + id, class: id === current ? "on" : "" , text: label })));
+  document.getElementById("nav").replaceChildren(...TABS.map(([id, label]) => el("a", { href: "#" + id, class: id === current ? "on" : "", text: label })));
 }
 async function route() {
-  const hash = location.hash.slice(1) || "games";
+  const hash = location.hash.slice(1) || "home";
   const [page, arg] = hash.split("/");
   renderNav(page === "review" ? "games" : page);
   put(view, el("p", { class: "muted" }, el("span", { class: "spinner" }), "Loading…"));
+  window.scrollTo(0, 0);
   try {
     if (page === "review") await renderReview(decodeURIComponent(arg || ""));
-    else if (page === "standings") await renderStandings();
+    else if (page === "standings") await renderBoard("standings");
     else if (page === "performance") await renderBoard("performance");
     else if (page === "mvp") await renderBoard("mvp");
     else if (page === "vsseed") await renderBoard("vs_seed");
-    else await renderGames();
+    else if (page === "games") await renderGames();
+    else await renderHome();
   } catch (e) {
     put(view, msg("bad", e.message));
   }
 }
 window.addEventListener("hashchange", route);
 
+// ---------- the boards: one definition used by the home cards and the full pages ----------
+const BOARDS = {
+  standings: {
+    title: "Standings", hash: "standings",
+    about: "Win rate, nudged by games played, so a lucky 2–0 cannot beat a steady season. Players need 5 games to be ranked.",
+    rows: d => [...d.standings.ranked.map(p => Object.assign({ eligible: true }, p)), ...d.standings.provisional.map(p => Object.assign({ eligible: false }, p))]
+      .map((p, i) => Object.assign(p, { rank: p.eligible ? i + 1 : null })),
+    empty: "No games played yet.",
+    mini: p => (p.eligible ? p.score.toFixed(1) : p.score.toFixed(1) + " *"),
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p.rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Record", num: true, get: p => p.wins - p.losses, show: p => p.wins + "–" + p.losses },
+      { label: "Games", num: true, get: p => p.games },
+      { label: "Win %", num: true, get: p => p.games ? p.wins / p.games : null, show: p => p.games ? Math.round(100 * p.wins / p.games) + "%" : null },
+      { label: "Score", num: true, get: p => p.score, show: p => p.score.toFixed(1) },
+      { label: "Status", asc: true, get: p => p.eligible ? "Ranked" : "Provisional", show: p => el("span", { class: "badge" + (p.eligible ? " done" : ""), text: p.eligible ? "Ranked" : "Provisional" }) },
+    ],
+    initial: { col: 5, desc: true },
+  },
+  performance: {
+    title: "Performance", hash: "performance",
+    about: "KDA, kill participation and gold per minute compared with the average player in the same role. 100 is the role average. Only games with entered stats count.",
+    rows: d => d.boards.performance,
+    empty: "No games with stats yet.",
+    mini: p => p.score.toFixed(1),
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Games", num: true, get: p => p.games },
+      { label: "Score", num: true, get: p => p.score, show: p => p.score.toFixed(1) },
+      { label: "KDA", num: true, get: p => p.kda, show: p => p.kda.toFixed(2) },
+      { label: "Kill part.", num: true, get: p => p.kill_participation, show: p => Math.round(p.kill_participation * 100) + "%" },
+      { label: "Gold/min", num: true, get: p => p.gold_per_minute, show: p => Math.round(p.gold_per_minute) },
+    ],
+    initial: { col: 3, desc: true },
+  },
+  mvp: {
+    title: "MVP votes", hash: "mvp",
+    about: "MVP votes cast through the bot.",
+    rows: d => d.boards.mvp,
+    empty: "No MVP votes yet.",
+    mini: p => p.votes + (p.votes === 1 ? " vote" : " votes"),
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Votes", num: true, get: p => p.votes },
+    ],
+    initial: { col: 2, desc: true },
+  },
+  vs_seed: {
+    title: "Vs seed", hash: "vsseed",
+    about: "MMR change compared with what the whole group gained after the same number of games, so it is fair to players who started high or low.",
+    rows: d => d.boards.vs_seed,
+    empty: "No imported games yet.",
+    mini: p => signed(p.vs_seed),
+    miniCls: p => p.vs_seed >= 0 ? "pos" : "neg",
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Games", num: true, get: p => p.games },
+      { label: "Start MMR", num: true, get: p => p.seed },
+      { label: "Now", num: true, get: p => p.current },
+      { label: "Gain", num: true, get: p => p.gain, show: p => signed(p.gain) },
+      { label: "Group avg", num: true, get: p => p.expected_gain, show: p => signed(p.expected_gain) },
+      { label: "Vs seed", num: true, get: p => p.vs_seed, show: p => signed(p.vs_seed), cls: p => p.vs_seed >= 0 ? "pos" : "neg" },
+    ],
+    initial: { col: 7, desc: true },
+  },
+};
+function boardRows(def, data) {
+  const rows = def.rows(data);
+  rows.forEach((r, i) => { if (r._rank === undefined) r._rank = i + 1; });   // the server sends them best first
+  return rows;
+}
+async function loadBoardData() {
+  const [standings, boards] = await Promise.all([api("/api/standings"), api("/api/boards")]);
+  return { standings, boards };
+}
+async function renderBoard(kind) {
+  const def = BOARDS[kind];
+  const [data] = await Promise.all([loadBoardData(), loadPlayers()]);
+  const rows = boardRows(def, data);
+  put(view, el("h2", { text: def.title }), el("p", { class: "muted", text: def.about }),
+    kind !== "standings" && data.boards.notes.length ? el("div", {}, data.boards.notes.map(n => msg("warn", n))) : null,
+    rows.length ? el("div", { class: "card" }, sortableTable(def.columns, rows, def.initial)) : msg("info", def.empty));
+}
+
+// ---------- the big graph ----------
+const METRICS = {
+  score:       { tab: "Season score", fmt: v => v.toFixed(1), hint: "Standings score after each game" },
+  mmr:         { tab: "MMR", fmt: v => String(Math.round(v)), hint: "Bot MMR after each game" },
+  vs_seed:     { tab: "Vs seed", fmt: v => signed(v, 0), hint: "MMR gained compared with the group average" },
+  performance: { tab: "Performance", fmt: v => v.toFixed(1), hint: "Running average of game scores, 100 = role average" },
+};
+function niceTicks(lo, hi, want) {
+  const span = hi - lo || 1, raw = span / want, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+// a smooth line through the points that never overshoots (monotone cubic)
+function smoothPath(p) {
+  const n = p.length;
+  if (n === 1) return "M" + p[0][0] + "," + p[0][1];
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = p[i + 1][0] - p[i][0]; m[i] = (p[i + 1][1] - p[i][1]) / dx[i]; }
+  const t = new Array(n);
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = "M" + p[0][0] + "," + p[0][1];
+  for (let i = 0; i < n - 1; i++) {
+    const c = dx[i] / 3;
+    d += " C" + (p[i][0] + c) + "," + (p[i][1] + t[i] * c) + " " + (p[i + 1][0] - c) + "," + (p[i + 1][1] - t[i + 1] * c) + " " + p[i + 1][0] + "," + p[i + 1][1];
+  }
+  return d;
+}
+
+function buildGraph(H) {
+  const ui = { metric: "score", mode: "value", pinned: new Set(), hover: null };
+  const root = el("div");
+  const tabs = el("div", { class: "seg", role: "tablist" });
+  const modes = el("div", { class: "seg" });
+  const host = el("div", { class: "graphhost" });
+  const legend = el("div", { class: "legend" });
+  const hint = el("div", { class: "muted", style: "font-size:12px;margin-top:6px" });
+  let tip = null, hoverBits = null, parts = null;
+
+  const setMetric = k => { ui.metric = k; ui.pinned.clear(); ui.hover = null; drawAll(); };
+  const setMode = k => { ui.mode = k; ui.hover = null; drawAll(); };
+  function drawControls() {
+    put(tabs, Object.entries(METRICS).map(([k, m]) => el("button", { class: ui.metric === k ? "on" : "", onclick: () => setMetric(k), title: m.hint, text: m.tab })));
+    put(modes, [["value", "Value"], ["rank", "Rank"]].map(([k, label]) => el("button", { class: ui.mode === k ? "on" : "", onclick: () => setMode(k), text: label })));
+  }
+
+  function drawAll() { drawControls(); drawChart(); }
+
+  function drawChart() {
+    const metric = METRICS[ui.metric];
+    const list = H.metrics[ui.metric];
+    const T = H.games.length;
+    put(hint, metric.hint + ". Every game moves the lines, so players who sat out stay flat.");
+    if (T === 0 || list.length === 0) {
+      put(host, el("div", { class: "msg info", text: T === 0 ? "No games yet. The graph appears after the first game." : "No " + metric.tab + " data yet." }));
+      put(legend);
+      return;
+    }
+    const W = Math.max(host.clientWidth || 900, 320), narrow = W < 560, Ht = narrow ? 340 : 460;
+    const M = { l: narrow ? 40 : 52, r: 30, t: 14, b: 30 };
+    const pw = W - M.l - M.r, ph = Ht - M.t - M.b;
+    const N = list.length;
+    const x = i => M.l + (T === 0 ? 0 : (i / T) * pw);
+
+    // ranks per game (1 = best); ties are split by player id so lines never share a slot
+    const ranks = list.map(() => new Array(T + 1));
+    for (let i = 0; i <= T; i++) {
+      list.map((s, k) => k).sort((a, b) => list[b].values[i] - list[a].values[i] || list[a].player_id - list[b].player_id)
+        .forEach((k, pos) => { ranks[k][i] = pos + 1; });
+    }
+    const avg = Array.from({ length: T + 1 }, (_, i) => list.reduce((a, s) => a + s.values[i], 0) / N);
+    let y, ticks, fmtTick;
+    if (ui.mode === "rank") {
+      y = r => M.t + ((r - 0.5) / N) * ph;
+      ticks = [1]; for (let r = 5; r < N; r += 5) ticks.push(r); if (N > 1) ticks.push(N);
+      fmtTick = r => "#" + r;
+    } else {
+      let lo = Infinity, hi = -Infinity;
+      for (const s of list) for (const v of s.values) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+      const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+      y = v => M.t + (1 - (v - lo) / (hi - lo)) * ph;
+      ticks = niceTicks(lo, hi, narrow ? 4 : 6);
+      fmtTick = v => metric.fmt(v);
+    }
+    const yAt = (k, i) => ui.mode === "rank" ? y(ranks[k][i]) : y(list[k].values[i]);
+
+    const root2 = svg("svg", { viewBox: "0 0 " + W + " " + Ht, width: W, height: Ht, role: "img", "aria-label": "Everyone's " + metric.tab + " over the season" });
+    const defs = svg("defs");
+    root2.append(defs);
+    // grid + axes
+    const axis = svg("g", { class: "axis" });
+    for (const t of ticks) {
+      const yy = y(t);
+      axis.append(svg("line", { class: "gridline", x1: M.l, x2: W - M.r, y1: yy, y2: yy }), svg("text", { x: M.l - 8, y: yy + 4, "text-anchor": "end", text: fmtTick(t) }));
+    }
+    const every = Math.max(1, Math.ceil(T / (narrow ? 6 : 12)));
+    for (let i = 0; i <= T; i += every) axis.append(svg("text", { x: x(i), y: Ht - 8, "text-anchor": "middle", text: i === 0 ? "Start" : "G" + i }));
+    root2.append(axis);
+    // group average (value mode only)
+    if (ui.mode === "value") root2.append(svg("path", { d: smoothPath(avg.map((v, i) => [x(i), y(v)])), fill: "none", stroke: "#8b94a7", "stroke-width": 1.5, "stroke-dasharray": "5 5", opacity: .7 }));
+
+    const paths = [], heads = [];
+    const order = list.map((s, k) => k);
+    order.forEach(k => {
+      const s = list[k];
+      const pts = s.values.map((_, i) => [x(i), yAt(k, i)]);
+      const path = svg("path", { d: smoothPath(pts), fill: "none", stroke: colorFor(s.player_id), "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" });
+      paths[k] = path; root2.append(path);
+    });
+    const R = narrow ? 9 : 11;
+    order.forEach(k => {
+      const s = list[k], card = cards[s.player_id], cx = x(T), cy = yAt(k, T);
+      const clipId = "clip-" + ui.metric + "-" + s.player_id;
+      defs.append(svg("clipPath", { id: clipId }, svg("circle", { cx, cy, r: R })));
+      const g = svg("g", { "data-pid": s.player_id });
+      g.append(svg("circle", { cx, cy, r: R, fill: "#1a202b" }),
+        svg("text", { x: cx, y: cy + 4, "text-anchor": "middle", "font-size": R, "font-weight": 700, fill: "#8b94a7", text: shortName(card ? card.riot_id : "?").slice(0, 1).toUpperCase() }));
+      if (card && card.avatar_url) {
+        const img = svg("image", { href: card.avatar_url, x: cx - R, y: cy - R, width: R * 2, height: R * 2, "clip-path": "url(#" + clipId + ")", preserveAspectRatio: "xMidYMid slice", referrerpolicy: "no-referrer" });
+        img.addEventListener("error", () => img.remove());
+        g.append(img);
+      }
+      g.append(svg("circle", { cx, cy, r: R, fill: "none", stroke: colorFor(s.player_id), "stroke-width": 2 }));
+      heads[k] = g; root2.append(g);
+    });
+    // hover helpers
+    const cross = svg("line", { y1: M.t, y2: M.t + ph, stroke: "#8b94a7", "stroke-width": 1, "stroke-dasharray": "3 4", opacity: 0, "pointer-events": "none" });
+    const dot = svg("circle", { r: 5, fill: "#0c0f14", "stroke-width": 2.5, opacity: 0, "pointer-events": "none" });
+    root2.append(cross, dot);
+    hoverBits = { paths, heads, cross, dot, list, order };
+    parts = { x, yAt, T, M, W, Ht, ranks, metric, N };
+
+    const hit = svg("rect", { x: M.l, y: 0, width: pw, height: Ht, fill: "transparent" });
+    const move = e => {
+      const r = root2.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (W / r.width), py = (e.clientY - r.top) * (Ht / r.height);
+      const i = Math.max(0, Math.min(T, Math.round(((px - M.l) / pw) * T)));
+      let best = 0, bd = Infinity;
+      list.forEach((s, k) => { const d = Math.abs(yAt(k, i) - py); if (d < bd) { bd = d; best = k; } });
+      ui.hover = { k: best, i, mx: e.clientX - r.left, my: e.clientY - r.top, width: r.width };
+      applyStyles(); showTip();
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { ui.hover = null; applyStyles(); showTip(); });
+    root2.append(hit);
+
+    tip = el("div", { class: "tip", style: "display:none" });
+    put(host, root2, tip);
+    drawLegend();
+    applyStyles();
+  }
+
+  function focusSet() {
+    const f = new Set(ui.pinned);
+    if (ui.hover) f.add(hoverBits.list[ui.hover.k].player_id);
+    return f;
+  }
+  function applyStyles() {
+    if (!hoverBits) return;
+    const f = focusSet(), anyFocus = f.size > 0;
+    hoverBits.list.forEach((s, k) => {
+      const on = f.has(s.player_id);
+      hoverBits.paths[k].setAttribute("stroke-width", on ? 3.6 : 2);
+      hoverBits.paths[k].setAttribute("opacity", anyFocus ? (on ? 1 : 0.14) : 0.75);
+      hoverBits.heads[k].setAttribute("opacity", anyFocus ? (on ? 1 : 0.3) : 1);
+      if (on) { hoverBits.paths[k].parentNode.append(hoverBits.paths[k]); }
+    });
+    // keep heads above lines
+    hoverBits.list.forEach((s, k) => { if (f.has(s.player_id)) hoverBits.heads[k].parentNode.append(hoverBits.heads[k]); });
+    const { cross, dot } = hoverBits;
+    if (ui.hover) {
+      const k = ui.hover.k, i = ui.hover.i, cx = parts.x(i);
+      cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", 0.6);
+      dot.setAttribute("cx", cx); dot.setAttribute("cy", parts.yAt(k, i)); dot.setAttribute("stroke", colorFor(hoverBits.list[k].player_id)); dot.setAttribute("opacity", 1);
+      hoverBits.paths[k].parentNode.append(cross, dot);
+    } else { cross.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); }
+    legend.querySelectorAll(".chip").forEach(c => {
+      const pid = Number(c.dataset.pid);
+      c.classList.toggle("on", ui.pinned.has(pid));
+      c.classList.toggle("dim", anyFocus && !f.has(pid));
+    });
+  }
+  function showTip() {
+    if (!ui.hover) { tip.style.display = "none"; return; }
+    const { k, i } = ui.hover, s = hoverBits.list[k], card = cards[s.player_id], v = s.values[i];
+    const metric = parts.metric;
+    const game = i > 0 ? H.games[i - 1] : null;
+    const played = game ? game.player_ids.includes(s.player_id) : false;
+    const prev = i > 0 ? s.values[i - 1] : null;
+    const delta = prev === null ? null : v - prev;
+    put(tip,
+      el("div", { class: "t", text: game ? "After game " + i + " · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" : "Start of the season" }),
+      el("div", { class: "who" }, avatar(card, 26, "?"), el("b", { text: card ? shortName(card.riot_id) : "Player " + s.player_id })),
+      el("div", { class: "big", style: "color:" + colorFor(s.player_id), text: ui.mode === "rank" ? "#" + parts.ranks[k][i] : metric.fmt(v) }),
+      el("div", { class: "muted", text: ui.mode === "rank" ? metric.tab + " " + metric.fmt(v) : "#" + parts.ranks[k][i] + " of " + parts.N }),
+      game ? el("div", { class: played ? "" : "muted", text: played ? (delta === 0 ? "Played this game · no change" : "Played this game · " + signed(delta, ui.metric === "mmr" || ui.metric === "vs_seed" ? 0 : 1)) : "Sat this game out" }) : null);
+    tip.style.display = "block";
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = ui.hover.mx + 16; if (left + tw > ui.hover.width - 4) left = ui.hover.mx - tw - 16;
+    tip.style.left = Math.max(4, left) + "px";
+    tip.style.top = Math.max(4, Math.min(ui.hover.my - th / 2, parts.Ht - th - 4)) + "px";
+  }
+  function drawLegend() {
+    const list = H.metrics[ui.metric].slice().sort((a, b) => b.values[b.values.length - 1] - a.values[a.values.length - 1]);
+    put(legend, list.map(s => {
+      const card = cards[s.player_id];
+      const chip = el("button", { class: "chip", "data-pid": s.player_id, style: "border-color:" + colorFor(s.player_id), title: "Click to pin this line",
+        onclick: () => { ui.pinned.has(s.player_id) ? ui.pinned.delete(s.player_id) : ui.pinned.add(s.player_id); applyStyles(); },
+        onpointerenter: () => { const k = hoverBits.list.findIndex(x => x.player_id === s.player_id); if (k >= 0 && !ui.hover) { ui.legendHover = k; } },
+      }, avatar(card, 20, "?"), shortName(card ? card.riot_id : "?"));
+      return chip;
+    }), ui.pinned.size ? el("button", { class: "ghost", style: "padding:3px 10px", onclick: () => { ui.pinned.clear(); applyStyles(); } }, "Clear") : null);
+    applyStyles();
+  }
+
+  put(root, el("div", { class: "graphtools" }, tabs, modes), host, hint, legend);
+  // draw once the element is in the page so it can measure its width
+  let lastW = 0;
+  new ResizeObserver(() => { const w = host.clientWidth; if (w && w !== lastW) { lastW = w; drawAll(); } }).observe(host);
+  drawControls();
+  return root;
+}
+
+// ---------- home ----------
+function tile(k, v, s, href) {
+  const body = [el("div", { class: "k", text: k }), el("div", { class: "v" }, v), s ? el("div", { class: "s", text: s }) : null];
+  return href ? el("a", { class: "tile", href }, body) : el("div", { class: "tile" }, body);
+}
+function miniBoard(def, data) {
+  const rows = boardRows(def, data).slice(0, 5);
+  return el("div", { class: "card" },
+    el("div", { class: "cardhead" }, el("h3", { text: def.title }), el("a", { href: "#" + def.hash }, "View all →")),
+    rows.length ? el("ul", { class: "mini" }, rows.map((p, i) => el("li", {},
+      el("span", { class: "rk", text: p.rank !== undefined && p.rank !== null ? p.rank : (p.eligible === false ? "–" : i + 1) }), who(p.riot_id),
+      el("span", { class: "val " + (def.miniCls ? def.miniCls(p) : ""), text: def.mini(p) })))) : el("p", { class: "muted", text: def.empty }));
+}
+async function renderHome() {
+  const [data, history, games] = await Promise.all([loadBoardData(), api("/api/history"), api("/api/games"), loadPlayers()]);
+  const lead = (data.standings.ranked[0] || null), topPerf = data.boards.performance[0], topMvp = data.boards.mvp[0], topSeed = data.boards.vs_seed[0];
+  const withStats = games.filter(g => g.has_stats).length;
+  const tiles = el("div", { class: "tiles" },
+    tile("Games played", games.length, withStats + " with stats", "#games"),
+    tile("Players", history.players.length, null, "#standings"),
+    tile("Standings leader", lead ? who(lead.riot_id) : "—", lead ? lead.score.toFixed(1) + " pts · " + lead.wins + "–" + lead.losses : "Needs 5 games", "#standings"),
+    tile("Top performer", topPerf ? who(topPerf.riot_id) : "—", topPerf ? topPerf.score.toFixed(1) + " (100 = average)" : "No stats yet", "#performance"),
+    tile("MVP leader", topMvp && topMvp.votes > 0 ? who(topMvp.riot_id) : "—", topMvp && topMvp.votes > 0 ? topMvp.votes + " votes" : "No votes yet", "#mvp"),
+    tile("Best vs seed", topSeed ? who(topSeed.riot_id) : "—", topSeed ? signed(topSeed.vs_seed) + " vs group" : "No MMR data yet", "#vsseed"));
+  const recent = games.slice(0, 6);
+  put(view, tiles,
+    el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Season so far" })), buildGraph(history)),
+    el("div", { class: "grid2" }, miniBoard(BOARDS.standings, data), miniBoard(BOARDS.performance, data), miniBoard(BOARDS.mvp, data), miniBoard(BOARDS.vs_seed, data)),
+    el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Recent games" }), el("a", { href: "#games" }, "All games →")),
+      recent.length ? el("ul", { class: "mini" }, recent.map(g => el("li", {}, el("span", { class: "muted", text: fmtDate(g.played_at) }),
+        el("span", { text: g.winning_team + " won" }), el("span", { class: "val muted", text: fmtDuration(g.duration_seconds) })))) : el("p", { class: "muted", text: "No games yet." })));
+}
+
 // ---------- games ----------
 async function renderGames() {
   const games = await api("/api/games");
   const out = el("div", { class: "msg info", style: "display:none" });
-  const importBtn = el("button", { class: "ghost", onclick: async () => {
+  const importBtn = isAdmin ? el("button", { class: "ghost", onclick: async () => {
     importBtn.disabled = true; out.style.display = "";
     out.replaceChildren(el("span", { class: "spinner" }), "Asking the bot for games…");
     try {
@@ -190,61 +698,27 @@ async function renderGames() {
       if (r.imported) setTimeout(route, 1200);
     } catch (e) { out.replaceChildren(e.message); }
     importBtn.disabled = false;
-  } }, "Import new games from the bot");
-  put(view, 
-    el("div", { class: "row spread" }, el("h2", { text: "Games" }), importBtn), out,
-    games.length === 0 ? msg("info", "No games yet. Import them from the bot.") :
-    el("div", { class: "card" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["When", "Winner", "Length", "Stats", ""].map(h => el("th", { text: h })))),
-      el("tbody", {}, games.map(g => el("tr", {},
-        el("td", { text: fmtDate(g.played_at) }),
-        el("td", { text: g.winning_team }),
-        el("td", { text: fmtDuration(g.duration_seconds) || "—" }),
-        el("td", {}, el("span", { class: "badge" + (g.has_stats ? " done" : ""), text: g.has_stats ? "entered" : "missing" })),
-        el("td", { class: "n" }, el("a", { href: "#review/" + encodeURIComponent(g.bot_game_id) }, g.has_stats ? "Edit stats" : "Add stats"))))))));
-}
-
-// ---------- boards ----------
-function table(headers, rows) {
-  return el("div", { class: "card" }, el("table", {},
-    el("thead", {}, el("tr", {}, headers.map(([label, numeric]) => el("th", { class: numeric ? "n" : "", text: label })))),
-    el("tbody", {}, rows.map(r => el("tr", {}, r.map(([value, numeric, cls]) => el("td", { class: (numeric ? "n " : "") + (cls || ""), text: value })))))));
-}
-const nameCell = id => [shortName(id), false];
-async function renderStandings() {
-  const s = await api("/api/standings");
-  const H = [["#", true], ["Player"], ["Record", true], ["Games", true], ["Score", true]];
-  const rows = (list, offset) => list.map((p, i) => [[offset + i + 1, true], nameCell(p.riot_id), [p.wins + "–" + p.losses, true], [p.games, true], [p.score.toFixed(2), true]]);
-  put(view, el("h2", { text: "Season standings" }),
-    s.ranked.length ? table(H, rows(s.ranked, 0)) : msg("info", "Nobody has 5 games yet."),
-    s.provisional.length ? el("h2", { text: "Provisional (under 5 games)" }) : null,
-    s.provisional.length ? table(H, rows(s.provisional, 0)) : null);
-}
-async function renderBoard(kind) {
-  const b = await api("/api/boards");
-  const notes = b.notes.length ? el("div", {}, b.notes.map(n => msg("warn", n))) : null;
-  const signed = n => (n > 0 ? "+" : "") + Math.round(n);
-  let title, body;
-  if (kind === "performance") {
-    title = "Performance";
-    body = b.performance.length ? table([["#", true], ["Player"], ["Games", true], ["Score", true], ["KDA", true], ["Kill part.", true], ["Gold/min", true]],
-      b.performance.map((p, i) => [[i + 1, true], nameCell(p.riot_id), [p.games, true], [p.score.toFixed(1), true], [p.kda.toFixed(2), true],
-        [Math.round(p.kill_participation * 100) + "%", true], [Math.round(p.gold_per_minute), true]])) : msg("info", "No games with stats yet.");
-  } else if (kind === "mvp") {
-    title = "MVP votes";
-    body = b.mvp.length ? table([["#", true], ["Player"], ["Votes", true]], b.mvp.map((p, i) => [[i + 1, true], nameCell(p.riot_id), [p.votes, true]])) : msg("info", "No MVP votes yet.");
-  } else {
-    title = "Vs seed";
-    body = b.vs_seed.length ? table([["#", true], ["Player"], ["Games", true], ["Start MMR", true], ["Now", true], ["Gain", true], ["Group avg", true], ["Vs seed", true]],
-      b.vs_seed.map((p, i) => [[i + 1, true], nameCell(p.riot_id), [p.games, true], [p.seed, true], [p.current, true], [signed(p.gain), true],
-        [signed(p.expected_gain), true], [signed(p.vs_seed), true, p.vs_seed >= 0 ? "pos" : "neg"]])) : msg("info", "No imported games yet.");
-  }
-  put(view, el("h2", { text: title }), notes, body);
+  } }, "Import new games from the bot") : null;
+  const total = games.length;
+  const rows = games.map((g, i) => Object.assign({ n: total - i }, g));
+  const columns = [
+    { label: "#", num: true, asc: true, get: g => g.n },
+    { label: "When", num: true, asc: true, get: g => g.played_at, show: g => fmtDate(g.played_at) },
+    { label: "Winner", asc: true, get: g => g.winning_team, show: g => el("span", { style: "color:" + (g.winning_team === "Blue" ? "var(--blue)" : "var(--red)"), text: g.winning_team }) },
+    { label: "Length", num: true, get: g => g.duration_seconds, show: g => fmtDuration(g.duration_seconds) || null },
+    { label: "Stats", asc: true, get: g => g.has_stats ? "entered" : "missing", show: g => el("span", { class: "badge" + (g.has_stats ? " done" : ""), text: g.has_stats ? "entered" : "missing" }) },
+  ];
+  if (isAdmin) columns.push({ label: "", get: () => null, show: g => el("a", { href: "#review/" + encodeURIComponent(g.bot_game_id) }, g.has_stats ? "Edit stats" : "Add stats") });
+  put(view, el("div", { class: "row spread" }, el("h2", { text: "Games" }), importBtn), out,
+    games.length === 0 ? msg("info", isAdmin ? "No games yet. Import them from the bot." : "No games yet.") :
+    el("div", { class: "card" }, sortableTable(columns, rows, { col: 1, desc: true })));
 }
 
 // ---------- reviewing one game ----------
 const KEYS = ["kills", "deaths", "assists", "gold"];
 async function renderReview(gameId) {
+  if (!isAdmin) { put(view, msg("info", "This page is only for the tracker owner.")); return; }
+  loadChampions();
   const [roster, games] = await Promise.all([api("/api/games/" + encodeURIComponent(gameId) + "/roster"), api("/api/games")]);
   const game = games.find(g => g.bot_game_id === gameId) || {};
   const sideOf = Object.fromEntries(roster.map(r => [r.player_id, r.team]));
@@ -282,8 +756,10 @@ async function renderReview(gameId) {
     });
     shotBox.replaceChildren(img);
   }
-  if (game.screenshot_version) { imageUrl = "/api/games/" + encodeURIComponent(gameId) + "/screenshot?v=" + game.screenshot_version; showShot(); }
-  else showEmptyShot();
+  showEmptyShot();
+  if (game.screenshot_version) {
+    apiBlob("/api/games/" + encodeURIComponent(gameId) + "/screenshot").then(blob => { imageUrl = URL.createObjectURL(blob); showShot(); }).catch(() => {});
+  }
   shotBox.addEventListener("dragover", e => { e.preventDefault(); shotBox.classList.add("over"); });
   shotBox.addEventListener("dragleave", () => shotBox.classList.remove("over"));
   shotBox.addEventListener("drop", e => { e.preventDefault(); shotBox.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) takeImage(f); });
@@ -471,7 +947,12 @@ async function renderReview(gameId) {
     el("div", { class: "review" }, el("div", { class: "shot card" }, shotBox), el("div", {}, formHost)));
 }
 
-route();
+
+(async () => {
+  await initAdmin();
+  renderAdminBar();
+  route();
+})();
 </script>
 </body>
 </html>
