@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
 chrono = { version = "0.4.46", default-features = false, features = ["std"] }
 dotenvy = "0.15.7"
@@ -14,4 +15,6 @@ sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 
 [dev-dependencies]
+http-body-util = "0.1"
 tempfile = "3.27.0"
+tower = { version = "0.5", features = ["util"] }

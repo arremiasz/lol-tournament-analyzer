@@ -292,6 +292,87 @@ pub async fn apply_stats(
 }
 
 #[derive(Debug, PartialEq)]
+pub struct GameSummary {
+    pub bot_game_id: String,
+    pub played_at: i64,
+    pub winning_team: String,
+    pub duration_seconds: Option<i64>,
+    /// True once screenshot stats were applied.
+    pub has_stats: bool,
+}
+
+/// Newest game first.
+pub async fn list_games(pool: &SqlitePool) -> Result<Vec<GameSummary>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT g.bot_game_id, g.played_at, g.winning_team, g.duration_seconds,
+                (SELECT COUNT(*) FROM game_players gp
+                 WHERE gp.game_id = g.id AND gp.kills IS NOT NULL) AS with_stats
+         FROM games g
+         ORDER BY g.played_at DESC, g.id DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut games = Vec::new();
+    for row in rows {
+        let with_stats: i64 = row.try_get("with_stats")?;
+        games.push(GameSummary {
+            bot_game_id: row.try_get("bot_game_id")?,
+            played_at: row.try_get("played_at")?,
+            winning_team: row.try_get("winning_team")?,
+            duration_seconds: row.try_get("duration_seconds")?,
+            has_stats: with_stats > 0,
+        });
+    }
+    Ok(games)
+}
+
+#[derive(Debug, PartialEq)]
+pub struct RosterEntry {
+    pub player_id: i64,
+    pub riot_id: String,
+    pub team: TeamSide,
+    pub role: String,
+}
+
+/// The ten players of a game with their side and role (both from the bot).
+/// None when the game does not exist.
+pub async fn game_roster(
+    pool: &SqlitePool,
+    bot_game_id: &str,
+) -> Result<Option<Vec<RosterEntry>>, sqlx::Error> {
+    let game = sqlx::query("SELECT id FROM games WHERE bot_game_id = ?")
+        .bind(bot_game_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some(game) = game else { return Ok(None) };
+    let game_id: i64 = game.try_get("id")?;
+
+    let rows = sqlx::query(
+        "SELECT gp.player_id, p.riot_id, gp.team, gp.role
+         FROM game_players gp JOIN players p ON p.id = gp.player_id
+         WHERE gp.game_id = ?
+         ORDER BY gp.team, CASE gp.role WHEN 'Top' THEN 1 WHEN 'Jungle' THEN 2
+                  WHEN 'Mid' THEN 3 WHEN 'Bot' THEN 4 ELSE 5 END",
+    )
+    .bind(game_id)
+    .fetch_all(pool)
+    .await?;
+
+    let mut roster = Vec::new();
+    for row in rows {
+        let team: String = row.try_get("team")?;
+        roster.push(RosterEntry {
+            player_id: row.try_get("player_id")?,
+            riot_id: row.try_get("riot_id")?,
+            team: if team == "Blue" { TeamSide::Blue } else { TeamSide::Red },
+            role: row.try_get("role")?,
+        });
+    }
+    Ok(Some(roster))
+}
+
+#[derive(Debug, PartialEq)]
 pub struct PlayerStats {
     pub riot_id: String,
     pub games: i64,
@@ -1448,5 +1529,55 @@ mod tests {
             "got {:?}",
             result
         );
+    }
+
+    // --- listing games and rosters ---
+
+    #[tokio::test]
+    async fn lists_games_newest_first_with_a_stats_flag() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("old", &ids)).await.unwrap();
+        let mut newer = imported_game("new", &ids);
+        newer.played_at += 100;
+        import_game(&pool, &newer).await.unwrap();
+        apply_stats(&pool, "old", &valid_stats(&ids)).await.unwrap();
+
+        let games = list_games(&pool).await.unwrap();
+
+        let order: Vec<&str> = games.iter().map(|g| g.bot_game_id.as_str()).collect();
+        assert_eq!(order, ["new", "old"]);
+        assert!(!games[0].has_stats);
+        assert!(games[1].has_stats);
+        assert_eq!(games[1].duration_seconds, Some(1843));
+        assert_eq!(games[0].winning_team, "Red");
+    }
+
+    #[tokio::test]
+    async fn no_games_lists_nothing() {
+        let (_dir, pool) = test_db().await;
+        assert!(list_games(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn roster_has_ten_players_with_sides_and_roles() {
+        let (_dir, pool) = test_db().await;
+        let ids = ten_player_ids(&pool).await;
+        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+
+        let roster = game_roster(&pool, "bot-1").await.unwrap().unwrap();
+
+        assert_eq!(roster.len(), 10);
+        let blue: Vec<&RosterEntry> = roster.iter().filter(|r| r.team == TeamSide::Blue).collect();
+        assert_eq!(blue.len(), 5);
+        let roles: Vec<&str> = blue.iter().map(|r| r.role.as_str()).collect();
+        assert_eq!(roles, ["Top", "Jungle", "Mid", "Bot", "Support"]);
+        assert_eq!(roster.iter().find(|r| r.player_id == ids[8]).unwrap().team, TeamSide::Red);
+    }
+
+    #[tokio::test]
+    async fn roster_of_an_unknown_game_is_none() {
+        let (_dir, pool) = test_db().await;
+        assert!(game_roster(&pool, "nope").await.unwrap().is_none());
     }
 }
