@@ -184,6 +184,7 @@ mod tests {
             game: "lol".to_string(),
             queue_channel_id: "1".to_string(),
             time: "2026-12-13T03:44:06".to_string(),
+            season_number: None,
             teams: vec![bot_team("blue", "lost", 101), bot_team("red", "won", 201)],
         }
     }

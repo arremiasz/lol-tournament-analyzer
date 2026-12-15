@@ -6,6 +6,7 @@ mod rank;
 mod register;
 mod score;
 mod stats;
+mod vision;
 
 use db::SaveError;
 use db::add_player;
@@ -160,6 +161,14 @@ async fn handle_bot_import(pool: &SqlitePool, since: &str) {
         }
     };
     matches.reverse();
+    let season = match season_from_env() {
+        Ok(season) => season,
+        Err(error) => {
+            println!("{}", error);
+            return;
+        }
+    };
+    matches.retain(|game| game.in_season(season));
 
     let players = match db::list_players(pool).await {
         Ok(players) => players,
@@ -254,5 +263,17 @@ async fn handle_save_game(pool: &SqlitePool, path: &str) {
         Err(SaveError::Database(e)) => {
             println!("Error: Database error - {}", e);
         }
+    }
+}
+
+/// INHOUSE_SEASON is optional. When set, only that bot season is imported.
+fn season_from_env() -> Result<Option<i64>, String> {
+    match std::env::var("INHOUSE_SEASON") {
+        Ok(value) if !value.trim().is_empty() => value
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| format!("INHOUSE_SEASON must be a number, got {:?}", value)),
+        _ => Ok(None),
     }
 }

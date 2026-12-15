@@ -20,6 +20,8 @@ pub struct BotMatch {
     pub game: String,
     pub queue_channel_id: String,
     pub time: String,
+    #[serde(default)]
+    pub season_number: Option<i64>,
     pub teams: Vec<BotTeam>,
 }
 
@@ -71,6 +73,14 @@ pub fn parse_role(text: &str) -> Result<Role, String> {
 }
 
 impl BotMatch {
+    /// True when no season is wanted, or the match belongs to that season.
+    pub fn in_season(&self, season: Option<i64>) -> bool {
+        match season {
+            None => true,
+            Some(wanted) => self.season_number == Some(wanted),
+        }
+    }
+
     pub fn played_at(&self) -> Result<i64, String> {
         NaiveDateTime::parse_from_str(&self.time, "%Y-%m-%dT%H:%M:%S")
             .map(|time| time.and_utc().timestamp())
@@ -410,6 +420,7 @@ mod tests {
             game: "lol".to_string(),
             queue_channel_id: "1".to_string(),
             time: time.to_string(),
+            season_number: None,
             teams: vec![],
         }
     }
@@ -506,5 +517,25 @@ mod tests {
         ] {
             assert!(parse_since(text).is_err(), "should reject: {:?}", text);
         }
+    }
+
+    #[test]
+    fn season_number_is_read_when_present_and_missing_is_none() {
+        assert_eq!(sample_match().season_number, None);
+        let with_season = SAMPLE.replace(r#""season_number": null"#, r#""season_number": 1"#);
+        let m = parse_matches(&with_season).unwrap().items.remove(0);
+        assert_eq!(m.season_number, Some(1));
+    }
+
+    #[test]
+    fn in_season_filters_by_season_number() {
+        let mut m = match_at("aaaa1111", "2026-12-13T03:44:06");
+        m.season_number = Some(1);
+        assert!(m.in_season(None));
+        assert!(m.in_season(Some(1)));
+        assert!(!m.in_season(Some(2)));
+        m.season_number = None;
+        assert!(m.in_season(None));
+        assert!(!m.in_season(Some(1)), "a game outside any season is not in season 1");
     }
 }
