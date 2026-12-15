@@ -14,7 +14,9 @@ pub struct Config {
 }
 
 fn present(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
-    lookup(name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    lookup(name)
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
 
 impl Config {
@@ -28,8 +30,10 @@ impl Config {
             None => None,
         };
         Ok(Config {
-            database_path: present(&lookup, "DATABASE_PATH").unwrap_or_else(|| "tracker.db".to_string()),
-            bind_addr: present(&lookup, "BIND_ADDR").unwrap_or_else(|| "127.0.0.1:3000".to_string()),
+            database_path: present(&lookup, "DATABASE_PATH")
+                .unwrap_or_else(|| "tracker.db".to_string()),
+            bind_addr: present(&lookup, "BIND_ADDR")
+                .unwrap_or_else(|| "127.0.0.1:3000".to_string()),
             password: present(&lookup, "TRACKER_PASSWORD").unwrap_or_default(),
             anthropic_key: present(&lookup, "ANTHROPIC_API_KEY"),
             vision_model: present(&lookup, "VISION_MODEL"),
@@ -43,7 +47,9 @@ impl Config {
     /// The server refuses to start without a password, because it can write.
     pub fn check_for_serving(&self) -> Result<(), String> {
         if self.password.len() < 8 {
-            return Err("Set TRACKER_PASSWORD to at least 8 characters before serving.".to_string());
+            return Err(
+                "Set TRACKER_PASSWORD to at least 8 characters before serving.".to_string(),
+            );
         }
         Ok(())
     }
@@ -55,8 +61,10 @@ mod tests {
     use std::collections::HashMap;
 
     fn load(pairs: &[(&str, &str)]) -> Result<Config, String> {
-        let map: HashMap<String, String> =
-            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         Config::load(|name| map.get(name).cloned())
     }
 
@@ -107,7 +115,17 @@ mod tests {
     #[test]
     fn serving_needs_a_real_password() {
         assert!(load(&[]).unwrap().check_for_serving().is_err());
-        assert!(load(&[("TRACKER_PASSWORD", "short")]).unwrap().check_for_serving().is_err());
-        assert!(load(&[("TRACKER_PASSWORD", "long enough pw")]).unwrap().check_for_serving().is_ok());
+        assert!(
+            load(&[("TRACKER_PASSWORD", "short")])
+                .unwrap()
+                .check_for_serving()
+                .is_err()
+        );
+        assert!(
+            load(&[("TRACKER_PASSWORD", "long enough pw")])
+                .unwrap()
+                .check_for_serving()
+                .is_ok()
+        );
     }
 }

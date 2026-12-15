@@ -199,7 +199,6 @@ impl BotClient {
     }
 }
 
-
 // ---------- one player's live stats (MMR, MVP votes) ----------
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -596,7 +595,10 @@ mod tests {
         assert!(!m.in_season(Some(2)));
         m.season_number = None;
         assert!(m.in_season(None));
-        assert!(!m.in_season(Some(1)), "a game outside any season is not in season 1");
+        assert!(
+            !m.in_season(Some(1)),
+            "a game outside any season is not in season 1"
+        );
     }
 
     const PROFILE: &str = r#"{

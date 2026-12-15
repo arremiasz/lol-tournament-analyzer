@@ -71,7 +71,10 @@ impl IntoResponse for ApiError {
 
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, format!("database error: {}", error))
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("database error: {}", error),
+        )
     }
 }
 
@@ -93,7 +96,10 @@ fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     if !state.password.is_empty() && same_secret(given, &state.password) {
         Ok(())
     } else {
-        Err(ApiError::new(StatusCode::UNAUTHORIZED, "wrong or missing password"))
+        Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong or missing password",
+        ))
     }
 }
 
@@ -126,26 +132,30 @@ async fn standings(State(state): State<Shared>) -> Result<Json<Value>, ApiError>
 
 async fn games(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
     let games = db::list_games(&state.pool).await?;
-    Ok(Json(json!(games
-        .iter()
-        .map(|g| json!({
-            "bot_game_id": g.bot_game_id,
-            "played_at": g.played_at,
-            "winning_team": g.winning_team,
-            "duration_seconds": g.duration_seconds,
-            "has_stats": g.has_stats,
-        }))
-        .collect::<Vec<_>>())))
+    Ok(Json(json!(
+        games
+            .iter()
+            .map(|g| json!({
+                "bot_game_id": g.bot_game_id,
+                "played_at": g.played_at,
+                "winning_team": g.winning_team,
+                "duration_seconds": g.duration_seconds,
+                "has_stats": g.has_stats,
+            }))
+            .collect::<Vec<_>>()
+    )))
 }
 
 fn roster_json(roster: &[RosterEntry]) -> Value {
-    json!(roster
-        .iter()
-        .map(|r| json!({
-            "player_id": r.player_id, "riot_id": r.riot_id,
-            "team": format!("{:?}", r.team), "role": r.role,
-        }))
-        .collect::<Vec<_>>())
+    json!(
+        roster
+            .iter()
+            .map(|r| json!({
+                "player_id": r.player_id, "riot_id": r.riot_id,
+                "team": format!("{:?}", r.team), "role": r.role,
+            }))
+            .collect::<Vec<_>>()
+    )
 }
 
 async fn roster(
@@ -191,18 +201,27 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
     // live MMR and MVP votes from the bot's player endpoint
     if let (Some(bot), Some(channel)) = (&state.bot, &state.queue_channel) {
         for player in db::list_players(&state.pool).await? {
-            let Some(discord_id) = player.discord_id else { continue };
+            let Some(discord_id) = player.discord_id else {
+                continue;
+            };
             match bot.get_profile(&discord_id).await {
                 Ok(profile) => match profile.pool_for(channel) {
                     Some(pool) => {
                         votes.push((player.riot_id.clone(), pool.mvp_votes));
-                        if let Some(h) = histories.iter_mut().find(|h| h.riot_id == player.riot_id) {
+                        if let Some(h) = histories.iter_mut().find(|h| h.riot_id == player.riot_id)
+                        {
                             h.current = Some(pool.mmr.round() as i64);
                         }
                     }
-                    None => notes.push(format!("{} has no stats in the queue pool yet.", player.riot_id)),
+                    None => notes.push(format!(
+                        "{} has no stats in the queue pool yet.",
+                        player.riot_id
+                    )),
                 },
-                Err(error) => notes.push(format!("Could not read {} from the bot: {:?}", player.riot_id, error)),
+                Err(error) => notes.push(format!(
+                    "Could not read {} from the bot: {:?}",
+                    player.riot_id, error
+                )),
             }
         }
     } else {
@@ -222,15 +241,11 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
 
 // ---------- writing ----------
 
-async fn import(
-    State(state): State<Shared>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+async fn import(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
-    let bot = state
-        .bot
-        .as_ref()
-        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "the bot is not configured"))?;
+    let bot = state.bot.as_ref().ok_or_else(|| {
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "the bot is not configured")
+    })?;
     let matches = bot
         .fetch_matches_since(0)
         .await
@@ -246,14 +261,20 @@ async fn import(
 fn roster_players(roster: &[RosterEntry]) -> Vec<RosterPlayer> {
     roster
         .iter()
-        .map(|r| RosterPlayer { player_id: r.player_id, riot_id: r.riot_id.clone(), team: r.team })
+        .map(|r| RosterPlayer {
+            player_id: r.player_id,
+            riot_id: r.riot_id.clone(),
+            team: r.team,
+        })
         .collect()
 }
 
 /// Runs the same checks as saving would, when the reading is complete enough to check.
 /// Returns the problems and warnings to show next to the table. Saving re-checks everything.
 pub fn preview_checks(review: &Review, roster: &[RosterEntry]) -> Vec<String> {
-    let Some(duration_seconds) = review.duration_seconds else { return vec![] };
+    let Some(duration_seconds) = review.duration_seconds else {
+        return vec![];
+    };
     let mut rows = Vec::new();
     for r in &review.rows {
         let (Some(player_id), Some(kills), Some(deaths), Some(assists), Some(gold)) =
@@ -261,7 +282,14 @@ pub fn preview_checks(review: &Review, roster: &[RosterEntry]) -> Vec<String> {
         else {
             return vec![];
         };
-        rows.push(StatsRow { player_id, champion: r.champion.clone(), kills, deaths, assists, gold });
+        rows.push(StatsRow {
+            player_id,
+            champion: r.champion.clone(),
+            kills,
+            deaths,
+            assists,
+            gold,
+        });
     }
     let totals = review
         .totals
@@ -276,7 +304,11 @@ pub fn preview_checks(review: &Review, roster: &[RosterEntry]) -> Vec<String> {
             })
         })
         .collect();
-    let stats = GameStats { duration_seconds, rows, totals };
+    let stats = GameStats {
+        duration_seconds,
+        rows,
+        totals,
+    };
     let sides: Vec<(i64, Team)> = roster.iter().map(|r| (r.player_id, r.team)).collect();
     match check_stats(&stats, &sides) {
         Ok(warnings) => warnings,
@@ -312,7 +344,10 @@ async fn screenshot(
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
     let vision = state.vision.as_ref().ok_or_else(|| {
-        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "no ANTHROPIC_API_KEY is configured")
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no ANTHROPIC_API_KEY is configured",
+        )
     })?;
 
     let mut image = None;
@@ -329,7 +364,12 @@ async fn screenshot(
             image = Some(bytes);
         }
     }
-    let image = image.ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "send the picture in a form field named image"))?;
+    let image = image.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "send the picture in a form field named image",
+        )
+    })?;
 
     let reading = vision
         .read_screenshot(&image)
@@ -375,8 +415,12 @@ async fn confirm_stats(
             *state.boards_cache.lock().await = None;
             Ok(Json(json!({ "saved": true, "warnings": warnings })))
         }
-        Err(StatsError::UnknownGame(_)) => Err(ApiError::new(StatusCode::NOT_FOUND, "no such game")),
-        Err(StatsError::Invalid(message)) => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message)),
+        Err(StatsError::UnknownGame(_)) => {
+            Err(ApiError::new(StatusCode::NOT_FOUND, "no such game"))
+        }
+        Err(StatsError::Invalid(message)) => {
+            Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message))
+        }
         Err(StatsError::Database(error)) => Err(error.into()),
     }
 }
@@ -396,10 +440,16 @@ mod tests {
 
     async fn setup() -> (TempDir, Shared, Vec<i64>) {
         let dir = TempDir::new().unwrap();
-        let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
+        let pool = db::connect(dir.path().join("t.db").to_str().unwrap())
+            .await
+            .unwrap();
         let mut ids = Vec::new();
         for i in 0..10 {
-            ids.push(db::add_player(&pool, &format!("Player{}#NA1", i), None, None).await.unwrap());
+            ids.push(
+                db::add_player(&pool, &format!("Player{}#NA1", i), None, None)
+                    .await
+                    .unwrap(),
+            );
         }
         let roles = [Role::Top, Role::Jungle, Role::Mid, Role::Bot, Role::Support];
         let rows = ids
@@ -440,7 +490,10 @@ mod tests {
         let response = router(state.clone()).oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     fn get_req(path: &str) -> Request<Body> {
@@ -510,13 +563,20 @@ mod tests {
 
         let (status, _) = call(&state, post_json("/api/games/g1/stats", None, body.clone())).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let (status, _) = call(&state, post_json("/api/games/g1/stats", Some("wrong"), body.clone())).await;
+        let (status, _) = call(
+            &state,
+            post_json("/api/games/g1/stats", Some("wrong"), body.clone()),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         let (status, _) = call(&state, post_json("/api/import", None, json!({}))).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
 
         let games = db::list_games(&state.pool).await.unwrap();
-        assert!(!games[0].has_stats, "nothing was saved without the password");
+        assert!(
+            !games[0].has_stats,
+            "nothing was saved without the password"
+        );
     }
 
     #[tokio::test]
@@ -531,9 +591,17 @@ mod tests {
             season: None,
             boards_cache: Mutex::new(None),
         });
-        let (status, _) = call(&open, post_json("/api/games/g1/stats", Some(""), confirmed_body(&ids))).await;
+        let (status, _) = call(
+            &open,
+            post_json("/api/games/g1/stats", Some(""), confirmed_body(&ids)),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let (status, _) = call(&open, post_json("/api/games/g1/stats", None, confirmed_body(&ids))).await;
+        let (status, _) = call(
+            &open,
+            post_json("/api/games/g1/stats", None, confirmed_body(&ids)),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
@@ -541,8 +609,11 @@ mod tests {
     async fn confirming_saves_the_stats_and_the_boards_use_them() {
         let (_d, state, ids) = setup().await;
 
-        let (status, body) =
-            call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), confirmed_body(&ids))).await;
+        let (status, body) = call(
+            &state,
+            post_json("/api/games/g1/stats", Some(PASSWORD), confirmed_body(&ids)),
+        )
+        .await;
 
         assert_eq!(status, StatusCode::OK, "{}", body);
         assert_eq!(body["saved"], true);
@@ -554,7 +625,12 @@ mod tests {
         assert_eq!(boards["performance"].as_array().unwrap().len(), 10);
         assert_eq!(boards["vs_seed"].as_array().unwrap().len(), 10);
         assert!(boards["mvp"].as_array().unwrap().is_empty());
-        assert!(boards["notes"][0].as_str().unwrap().contains("bot is not configured"));
+        assert!(
+            boards["notes"][0]
+                .as_str()
+                .unwrap()
+                .contains("bot is not configured")
+        );
     }
 
     #[tokio::test]
@@ -563,7 +639,11 @@ mod tests {
         let mut body = confirmed_body(&ids);
         body["rows"][0]["assists"] = json!(100); // more than the whole team got
 
-        let (status, reply) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body)).await;
+        let (status, reply) = call(
+            &state,
+            post_json("/api/games/g1/stats", Some(PASSWORD), body),
+        )
+        .await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(reply["error"].as_str().unwrap().contains("kills"));
@@ -573,8 +653,15 @@ mod tests {
     #[tokio::test]
     async fn stats_for_an_unknown_game_are_404() {
         let (_d, state, ids) = setup().await;
-        let (status, _) =
-            call(&state, post_json("/api/games/nope/stats", Some(PASSWORD), confirmed_body(&ids))).await;
+        let (status, _) = call(
+            &state,
+            post_json(
+                "/api/games/nope/stats",
+                Some(PASSWORD),
+                confirmed_body(&ids),
+            ),
+        )
+        .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -583,7 +670,11 @@ mod tests {
         let (_d, state, ids) = setup().await;
         let mut body = confirmed_body(&ids);
         body["duration"] = json!("soon");
-        let (status, _) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body)).await;
+        let (status, _) = call(
+            &state,
+            post_json("/api/games/g1/stats", Some(PASSWORD), body),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
@@ -603,7 +694,10 @@ mod tests {
         assert!(body["ranked"].as_array().unwrap().is_empty());
         let first = &body["provisional"][0];
         assert_eq!(first["games"], 1);
-        assert_eq!(first["wins"].as_i64().unwrap() + first["losses"].as_i64().unwrap(), 1);
+        assert_eq!(
+            first["wins"].as_i64().unwrap() + first["losses"].as_i64().unwrap(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -648,7 +742,15 @@ mod tests {
                 gold: Some(10_000),
             })
             .collect();
-        (Review { duration_seconds: Some(1843), rows, totals: vec![], notes: vec![] }, roster)
+        (
+            Review {
+                duration_seconds: Some(1843),
+                rows,
+                totals: vec![],
+                notes: vec![],
+            },
+            roster,
+        )
     }
 
     #[test]
@@ -663,7 +765,11 @@ mod tests {
         review.rows[0].assists = Some(100);
         let checks = preview_checks(&review, &roster);
         assert_eq!(checks.len(), 1);
-        assert!(checks[0].starts_with("Problem:") && checks[0].contains("kills"), "{:?}", checks);
+        assert!(
+            checks[0].starts_with("Problem:") && checks[0].contains("kills"),
+            "{:?}",
+            checks
+        );
     }
 
     #[test]
@@ -682,7 +788,12 @@ mod tests {
         let (mut review, roster) = review_for(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
         review.totals = vec![(
             Team::Blue,
-            vision::ScreenTotals { kills: Some(99), deaths: Some(15), assists: Some(35), gold: Some(50_000) },
+            vision::ScreenTotals {
+                kills: Some(99),
+                deaths: Some(15),
+                assists: Some(35),
+                gold: Some(50_000),
+            },
         )];
         let checks = preview_checks(&review, &roster);
         assert!(checks.iter().any(|c| c.contains("Problem")), "{:?}", checks);

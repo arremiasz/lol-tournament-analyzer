@@ -371,9 +371,6 @@ mod tests {
     fn invalid_matches_show_their_own_message() {
         let error = ImportError::Invalid("Game x has 1 teams, expected 2.".to_string());
 
-        assert_eq!(
-            error.to_string(),
-            "Game x has 1 teams, expected 2."
-        );
+        assert_eq!(error.to_string(), "Game x has 1 teams, expected 2.");
     }
 }
