@@ -2,6 +2,7 @@ mod db;
 mod game;
 mod rank;
 mod register;
+mod score;
 
 use db::SaveError;
 use db::add_player;
@@ -38,11 +39,28 @@ async fn main() -> Result<(), sqlx::Error> {
             }
         }
         ["save-game", path] => handle_save_game(&pool, path).await,
+        ["stats"] => {
+            let stats = db::player_stats(&pool).await?;
+            for stat in stats {
+                println!(
+                    "Player: {}, Games: {}, W-L: {}-{}, KDA: {}/{}/{} - {:.2}",
+                    stat.riot_id,
+                    stat.games,
+                    stat.wins,
+                    stat.games - stat.wins,
+                    stat.kills,
+                    stat.deaths,
+                    stat.assists,
+                    (stat.kills + stat.assists) as f64 / stat.deaths.max(1) as f64
+                );
+            }
+        }
         _ => {
             println!("Usage:");
             println!("  register <riot_id> [rank] - Register a player with optional rank");
             println!("  list - List all registered players");
             println!("  save-game <path> - Save a game from a JSON file");
+            println!("  stats - Show player statistics");
         }
     }
 
