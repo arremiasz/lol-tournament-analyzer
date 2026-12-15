@@ -8,11 +8,13 @@ pub enum RegisterError {
     InvalidRank(String),
     Database(sqlx::Error),
     InvalidRiotId(String),
+    InvalidDiscordId(String),
 }
 
 pub async fn register_player(
     pool: &SqlitePool,
     riot_id: &str,
+    discord_id: &str,
     rank_input: Option<&str>,
 ) -> Result<i64, RegisterError> {
     if riot_id.split_once('#').map_or(true, |(name, tag)| {
@@ -23,6 +25,12 @@ pub async fn register_player(
             riot_id
         )));
     }
+    if !(17..=20).contains(&discord_id.trim().len()) || !discord_id.trim().chars().all(|c| c.is_ascii_digit()) {
+        return Err(RegisterError::InvalidDiscordId(format!(
+            "Invalid Discord ID: {}. Expected a numeric string of length 17-20.",
+            discord_id
+        )));
+    }
     let seed_lp: Option<u32> = match rank_input {
         Some(rank_str) => match parse_rank(rank_str) {
             Ok(rank) => Some(rank_to_lp(rank)),
@@ -31,7 +39,7 @@ pub async fn register_player(
         None => None,
     };
 
-    db::add_player(pool, riot_id, seed_lp)
+    db::add_player(pool, riot_id, seed_lp, Some(discord_id.trim()))
         .await
         .map_err(RegisterError::Database)
 }
@@ -40,6 +48,9 @@ pub async fn register_player(
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    const DISCORD_A: &str = "123456789012345678";
+    const DISCORD_B: &str = "876543210987654321";
 
     async fn test_db() -> (TempDir, SqlitePool) {
         let dir = tempfile::tempdir().unwrap();
@@ -52,7 +63,7 @@ mod tests {
     async fn registers_ranked_player() {
         let (_dir, pool) = test_db().await;
 
-        let id = register_player(&pool, "Alex#NA1", Some("gold 2"))
+        let id = register_player(&pool, "Alex#NA1", "12345678901234567", Some("gold 2"))
             .await
             .unwrap();
 
@@ -67,7 +78,9 @@ mod tests {
     async fn registers_unranked_player() {
         let (_dir, pool) = test_db().await;
 
-        register_player(&pool, "Alex#NA1", None).await.unwrap();
+        register_player(&pool, "Alex#NA1", "12345678901234567", None)
+            .await
+            .unwrap();
 
         let players = db::list_players(&pool).await.unwrap();
         assert_eq!(players.len(), 1);
@@ -78,7 +91,7 @@ mod tests {
     async fn rejects_invalid_rank() {
         let (_dir, pool) = test_db().await;
 
-        let result = register_player(&pool, "Alex#NA1", Some("gld 2")).await;
+        let result = register_player(&pool, "Alex#NA1", "12345678901234567", Some("gld 2")).await;
 
         assert!(matches!(result, Err(RegisterError::InvalidRank(_))));
         assert!(db::list_players(&pool).await.unwrap().is_empty());
@@ -89,7 +102,7 @@ mod tests {
         let (_dir, pool) = test_db().await;
 
         for riot_id in ["", "Alex", "#NA1", "Alex#", "#", "   #NA1", "Alex#   "] {
-            let result = register_player(&pool, riot_id, None).await;
+            let result = register_player(&pool, riot_id, "12345678901234567", None).await;
             assert!(
                 matches!(result, Err(RegisterError::InvalidRiotId(_))),
                 "should reject: {:?}",
@@ -103,11 +116,121 @@ mod tests {
     #[tokio::test]
     async fn reports_duplicate_as_database_error() {
         let (_dir, pool) = test_db().await;
-        register_player(&pool, "Alex#NA1", None).await.unwrap();
+        register_player(&pool, "Alex#NA1", "12345678901234567", None)
+            .await
+            .unwrap();
 
-        let result = register_player(&pool, "alex#na1", None).await;
+        let result = register_player(&pool, "alex#na1", "12345678901234567", None).await;
 
         assert!(matches!(result, Err(RegisterError::Database(_))));
+        assert_eq!(db::list_players(&pool).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn stores_the_discord_id() {
+        let (_dir, pool) = test_db().await;
+
+        register_player(&pool, "Alex#NA1", DISCORD_A, None)
+            .await
+            .unwrap();
+
+        let players = db::list_players(&pool).await.unwrap();
+        assert_eq!(players[0].discord_id.as_deref(), Some(DISCORD_A));
+    }
+
+    #[tokio::test]
+    async fn keeps_every_digit_of_a_long_discord_id() {
+        let (_dir, pool) = test_db().await;
+        let long_id = "98765432109876543210"; // 20 digits, bigger than i64
+
+        register_player(&pool, "Alex#NA1", long_id, None)
+            .await
+            .unwrap();
+
+        let players = db::list_players(&pool).await.unwrap();
+        assert_eq!(players[0].discord_id.as_deref(), Some(long_id));
+    }
+
+    #[tokio::test]
+    async fn trims_spaces_around_the_discord_id() {
+        let (_dir, pool) = test_db().await;
+
+        register_player(&pool, "Alex#NA1", "  123456789012345678 \n", None)
+            .await
+            .unwrap();
+
+        let players = db::list_players(&pool).await.unwrap();
+        assert_eq!(players[0].discord_id.as_deref(), Some(DISCORD_A));
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_discord_ids() {
+        let (_dir, pool) = test_db().await;
+
+        for id in [
+            "",
+            "   ",
+            "abc",
+            "12345",                  // too short
+            "1234567890123456",       // 16 digits
+            "123456789012345678901",  // 21 digits
+            "12345678901234567x",     // not all digits
+            "1234 5678 9012 3456 78", // spaces inside
+            "Alex#1234",              // a username, not an ID
+            "-12345678901234567",
+        ] {
+            let result = register_player(&pool, "Alex#NA1", id, None).await;
+            assert!(
+                matches!(result, Err(RegisterError::InvalidDiscordId(_))),
+                "should reject: {:?}",
+                id
+            );
+        }
+
+        assert!(db::list_players(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn accepts_seventeen_to_twenty_digit_ids() {
+        let (_dir, pool) = test_db().await;
+
+        register_player(&pool, "A#NA1", "12345678901234567", None)
+            .await
+            .unwrap(); // 17
+        register_player(&pool, "B#NA1", "12345678901234567890", None)
+            .await
+            .unwrap(); // 20
+
+        assert_eq!(db::list_players(&pool).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn two_players_cannot_share_a_discord_id() {
+        let (_dir, pool) = test_db().await;
+        register_player(&pool, "Alex#NA1", DISCORD_A, None)
+            .await
+            .unwrap();
+
+        let result = register_player(&pool, "Sam#NA1", DISCORD_A, None).await;
+
+        assert!(
+            matches!(result, Err(RegisterError::Database(_))),
+            "got {:?}",
+            result
+        );
+        assert_eq!(db::list_players(&pool).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_bad_discord_id_does_not_stop_a_later_valid_registration() {
+        let (_dir, pool) = test_db().await;
+
+        let bad = register_player(&pool, "Alex#NA1", "oops", None).await;
+        assert!(bad.is_err());
+        register_player(&pool, "Alex#NA1", DISCORD_A, None)
+            .await
+            .unwrap();
+
         assert_eq!(db::list_players(&pool).await.unwrap().len(), 1);
     }
 }

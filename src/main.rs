@@ -18,11 +18,14 @@ async fn main() -> Result<(), sqlx::Error> {
     let pool = db::connect("tracker.db").await?;
 
     match args.as_slice() {
-        ["register", riot_id, rank] => {
-            handle_register(&pool, riot_id, Some(rank)).await;
+        ["register", riot_id, discord_id, rank] => {
+            handle_register(&pool, riot_id, Some(discord_id), Some(rank)).await;
+        }
+        ["register", riot_id, discord_id] => {
+            handle_register(&pool, riot_id, Some(discord_id), None).await;
         }
         ["register", riot_id] => {
-            handle_register(&pool, riot_id, None).await;
+            handle_register(&pool, riot_id, None, None).await;
         }
         ["list"] => {
             let players = db::list_players(&pool).await?;
@@ -54,17 +57,14 @@ async fn main() -> Result<(), sqlx::Error> {
             }
             println!("\nProvisional Players:");
             for (i, s) in standings.provisional.iter().enumerate() {
-                println!(
-                    "{} - {} wins out of {} games",
-                    s.riot_id,
-                    s.wins,
-                    s.games
-                );
+                println!("{} - {} wins out of {} games", s.riot_id, s.wins, s.games);
             }
         }
         _ => {
             println!("Usage:");
-            println!("  register <riot_id> [rank] - Register a player with optional rank");
+            println!(
+                "  register <riot_id> [discord_id] [rank] - Register a player with optional discord ID and rank"
+            );
             println!("  list - List all registered players");
             println!("  save-game <path> - Save a game from a JSON file");
             println!("  stats - Show player statistics");
@@ -74,8 +74,15 @@ async fn main() -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-async fn handle_register(pool: &SqlitePool, riot_id: &str, rank: Option<&str>) {
-    match register::register_player(pool, riot_id.trim(), rank).await {
+async fn handle_register(
+    pool: &SqlitePool,
+    riot_id: &str,
+    discord_id: Option<&str>,
+    rank: Option<&str>,
+) {
+    match register::register_player(pool, riot_id.trim(), discord_id.unwrap_or_default(), rank)
+        .await
+    {
         Ok(id) => println!("Registered player with ID: {}", id),
         Err(register::RegisterError::InvalidRank(msg)) => {
             println!("Error: Invalid rank - {}", msg);
@@ -85,6 +92,9 @@ async fn handle_register(pool: &SqlitePool, riot_id: &str, rank: Option<&str>) {
         }
         Err(register::RegisterError::InvalidRiotId(msg)) => {
             println!("Error: Invalid Riot ID - {}", msg);
+        }
+        Err(register::RegisterError::InvalidDiscordId(msg)) => {
+            println!("Error: Invalid Discord ID - {}", msg);
         }
     }
 }

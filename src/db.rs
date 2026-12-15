@@ -5,6 +5,7 @@ use sqlx::sqlite::SqlitePool;
 pub struct Player {
     pub id: i64,
     pub riot_id: String,
+    pub discord_id: Option<String>,
     pub seed_lp: Option<u32>,
 }
 
@@ -12,17 +13,19 @@ pub async fn add_player(
     pool: &SqlitePool,
     riot_id: &str,
     seed_lp: Option<u32>,
+    discord_id: Option<&str>,
 ) -> Result<i64, sqlx::Error> {
-    let result = sqlx::query("INSERT INTO players (riot_id, seed_lp) VALUES (?, ?)")
+    let result = sqlx::query("INSERT INTO players (riot_id, seed_lp, discord_id) VALUES (?, ?, ?)")
         .bind(riot_id)
         .bind(seed_lp)
+        .bind(discord_id)
         .execute(pool)
         .await?;
     Ok(result.last_insert_rowid())
 }
 
 pub async fn list_players(pool: &SqlitePool) -> Result<Vec<Player>, sqlx::Error> {
-    let rows = sqlx::query("SELECT id, riot_id, seed_lp FROM players ORDER BY id")
+    let rows = sqlx::query("SELECT id, riot_id, discord_id, seed_lp FROM players ORDER BY id")
         .fetch_all(pool)
         .await?;
 
@@ -30,10 +33,12 @@ pub async fn list_players(pool: &SqlitePool) -> Result<Vec<Player>, sqlx::Error>
     for row in rows {
         let id: i64 = row.try_get("id")?;
         let riot_id: String = row.try_get("riot_id")?;
+        let discord_id: Option<String> = row.try_get("discord_id")?;
         let seed_lp: Option<u32> = row.try_get("seed_lp")?;
         players.push(Player {
             id,
             riot_id,
+            discord_id,
             seed_lp,
         });
     }
@@ -52,6 +57,7 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
         CREATE TABLE IF NOT EXISTS players (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             riot_id TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            discord_id TEXT UNIQUE,
             seed_lp INTEGER CHECK(seed_lp >= 0)
         );
         ",
@@ -249,12 +255,16 @@ mod tests {
         // add a player, list the players, then check the results
         let riot_id = "player1#yes";
         let seed_lp = Some(100);
-        let player_id = add_player(&pool, riot_id, seed_lp).await.unwrap();
+        let discord_id = Some("discord-123".to_string());
+        let player_id = add_player(&pool, riot_id, seed_lp, discord_id.as_deref())
+            .await
+            .unwrap();
         let players = list_players(&pool).await.unwrap();
         assert_eq!(players.len(), 1);
         let player = &players[0];
         assert_eq!(player.id, player_id);
         assert_eq!(player.riot_id, riot_id);
+        assert_eq!(player.discord_id, discord_id);
         assert_eq!(player.seed_lp, seed_lp);
     }
 
@@ -265,21 +275,24 @@ mod tests {
         // add a player with no seed_lp, list the players, then check the results
         let riot_id = "player2#hello";
         let seed_lp = None;
-        let player_id = add_player(&pool, riot_id, seed_lp).await.unwrap();
+        let player_id = add_player(&pool, riot_id, seed_lp, None).await.unwrap();
         let players = list_players(&pool).await.unwrap();
         assert_eq!(players.len(), 1);
         let player = &players[0];
         assert_eq!(player.id, player_id);
         assert_eq!(player.riot_id, riot_id);
+        assert_eq!(player.discord_id, None);
         assert_eq!(player.seed_lp, seed_lp);
     }
 
     #[tokio::test]
     async fn duplicate_player() {
         let (_dir, pool) = test_db().await;
-        add_player(&pool, "player1#yes", Some(100)).await.unwrap();
+        add_player(&pool, "player1#yes", Some(100), None)
+            .await
+            .unwrap();
 
-        let result = add_player(&pool, "PLAYER1#YES", Some(100)).await;
+        let result = add_player(&pool, "PLAYER1#YES", Some(100), None).await;
 
         assert!(result.is_err());
         assert_eq!(list_players(&pool).await.unwrap().len(), 1);
@@ -404,7 +417,7 @@ mod tests {
             first
         );
 
-        add_player(&pool, &game.performances[9].name, None)
+        add_player(&pool, &game.performances[9].name, None, None)
             .await
             .unwrap();
         save_game(&pool, &game).await.unwrap();
@@ -441,7 +454,7 @@ mod tests {
     #[tokio::test]
     async fn accepts_valid_game_player() {
         let (_dir, pool) = test_db().await;
-        let player_id = add_player(&pool, "Alex#NA1", None).await.unwrap();
+        let player_id = add_player(&pool, "Alex#NA1", None, None).await.unwrap();
         let game_id = insert_game(&pool).await;
 
         insert_game_player(&pool, game_id, player_id, "Blue", "Mid")
@@ -462,7 +475,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_missing_game() {
         let (_dir, pool) = test_db().await;
-        let player_id = add_player(&pool, "Alex#NA1", None).await.unwrap();
+        let player_id = add_player(&pool, "Alex#NA1", None, None).await.unwrap();
 
         let result = insert_game_player(&pool, 999, player_id, "Blue", "Mid").await;
 
@@ -472,7 +485,7 @@ mod tests {
     #[tokio::test]
     async fn player_can_play_multiple_games_but_only_once_in_each() {
         let (_dir, pool) = test_db().await;
-        let player_id = add_player(&pool, "Alex#NA1", None).await.unwrap();
+        let player_id = add_player(&pool, "Alex#NA1", None, None).await.unwrap();
         let first = insert_game(&pool).await;
         let second = try_insert_game(&pool, "test-game-2").await.unwrap();
 
@@ -490,9 +503,9 @@ mod tests {
     #[tokio::test]
     async fn allows_one_of_each_role_per_team() {
         let (_dir, pool) = test_db().await;
-        let first = add_player(&pool, "One#NA1", None).await.unwrap();
-        let second = add_player(&pool, "Two#NA1", None).await.unwrap();
-        let third = add_player(&pool, "Three#NA1", None).await.unwrap();
+        let first = add_player(&pool, "One#NA1", None, None).await.unwrap();
+        let second = add_player(&pool, "Two#NA1", None, None).await.unwrap();
+        let third = add_player(&pool, "Three#NA1", None, None).await.unwrap();
         let game_id = insert_game(&pool).await;
 
         insert_game_player(&pool, game_id, first, "Blue", "Mid")
@@ -540,7 +553,7 @@ mod tests {
     async fn register_players(pool: &SqlitePool, game: &Game, skip_last: usize) {
         let count = game.performances.len() - skip_last;
         for p in &game.performances[..count] {
-            add_player(pool, &p.name, None).await.unwrap();
+            add_player(pool, &p.name, None, None).await.unwrap();
         }
     }
 
@@ -628,7 +641,7 @@ mod tests {
         first.performances[0].assists = 1;
         first.performances[1].kills = 4;
         register_players(&pool, &first, 0).await;
-        add_player(&pool, "No Games#NA1", None).await.unwrap();
+        add_player(&pool, "No Games#NA1", None, None).await.unwrap();
 
         save_game(&pool, &first).await.unwrap();
 
@@ -753,7 +766,7 @@ mod tests {
     #[tokio::test]
     async fn stats_are_empty_without_games() {
         let (_dir, pool) = test_db().await;
-        add_player(&pool, "Alex#NA1", None).await.unwrap();
+        add_player(&pool, "Alex#NA1", None, None).await.unwrap();
 
         assert!(player_stats(&pool).await.unwrap().is_empty());
     }
@@ -812,7 +825,9 @@ mod tests {
         let (_dir, pool) = test_db().await;
         let game = sample_game();
         register_players(&pool, &game, 0).await;
-        add_player(&pool, "Spectator#NA1", None).await.unwrap();
+        add_player(&pool, "Spectator#NA1", None, None)
+            .await
+            .unwrap();
         save_game(&pool, &game).await.unwrap();
 
         let stats = player_stats(&pool).await.unwrap();
@@ -862,5 +877,29 @@ mod tests {
     fn stats_win_rate() {
         assert!((stats(4, 3, 0, 0, 0).win_rate() - 0.75).abs() < 1e-9);
         assert_eq!(stats(0, 0, 0, 0, 0).win_rate(), 0.0);
+    }
+
+    #[tokio::test]
+    async fn players_reject_a_duplicate_discord_id() {
+        let (_dir, pool) = test_db().await;
+        add_player(&pool, "Alex#NA1", None, Some("123456789012345678"))
+            .await
+            .unwrap();
+
+        let result = add_player(&pool, "Sam#NA1", None, Some("123456789012345678"))
+            .await
+            .map(|_| ());
+
+        assert_db_error(result, "UNIQUE constraint failed");
+    }
+
+    #[tokio::test]
+    async fn players_without_a_discord_id_do_not_clash() {
+        let (_dir, pool) = test_db().await;
+
+        add_player(&pool, "Alex#NA1", None, None).await.unwrap();
+        add_player(&pool, "Sam#NA1", None, None).await.unwrap();
+
+        assert_eq!(list_players(&pool).await.unwrap().len(), 2);
     }
 }
