@@ -23,7 +23,7 @@ pub struct ImportedGame {
 
 #[derive(Debug, PartialEq)]
 pub enum ImportError {
-    /// Discord names of players the bot knows but we have not registered.
+    // Discord names of players the bot knows but we have not registered.
     UnknownPlayers(Vec<String>),
     Invalid(String),
 }
