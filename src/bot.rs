@@ -20,6 +20,8 @@ pub struct BotMatch {
     pub game: String,
     pub queue_channel_id: String,
     pub time: String,
+    #[serde(default)]
+    pub season_number: Option<i64>,
     pub teams: Vec<BotTeam>,
 }
 
@@ -71,6 +73,14 @@ pub fn parse_role(text: &str) -> Result<Role, String> {
 }
 
 impl BotMatch {
+    /// True when no season is wanted, or the match belongs to that season.
+    pub fn in_season(&self, season: Option<i64>) -> bool {
+        match season {
+            None => true,
+            Some(wanted) => self.season_number == Some(wanted),
+        }
+    }
+
     pub fn played_at(&self) -> Result<i64, String> {
         NaiveDateTime::parse_from_str(&self.time, "%Y-%m-%dT%H:%M:%S")
             .map(|time| time.and_utc().timestamp())
@@ -186,6 +196,65 @@ impl BotClient {
         }
 
         Ok(matches)
+    }
+}
+
+// ---------- one player's live stats (MMR, MVP votes) ----------
+
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct BotPool {
+    #[serde(default)]
+    pub queue_channel_id: Option<String>,
+    #[serde(default)]
+    pub mmr: f64,
+    #[serde(default)]
+    pub mvp_votes: i64,
+    #[serde(default)]
+    pub wins: i64,
+    #[serde(default)]
+    pub losses: i64,
+}
+
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct BotProfile {
+    #[serde(default)]
+    pub pools: Vec<BotPool>,
+}
+
+impl BotProfile {
+    /// The pool for our queue channel (the server's own MMR pool).
+    pub fn pool_for(&self, queue_channel_id: &str) -> Option<&BotPool> {
+        self.pools
+            .iter()
+            .find(|pool| pool.queue_channel_id.as_deref() == Some(queue_channel_id))
+    }
+}
+
+pub fn parse_profile(body: &str) -> Result<BotProfile, String> {
+    serde_json::from_str(body).map_err(|error| error.to_string())
+}
+
+pub fn player_url(base_url: &str, guild_id: &str, discord_id: &str) -> String {
+    format!(
+        "{}/guilds/{}/players/{}",
+        base_url.trim_end_matches('/'),
+        guild_id,
+        discord_id
+    )
+}
+
+impl BotClient {
+    pub async fn get_profile(&self, discord_id: &str) -> Result<BotProfile, BotError> {
+        let url = player_url(&self.base_url, &self.guild_id, discord_id);
+        let response = self.http.get(url).bearer_auth(&self.token).send().await?;
+        let status = response.status();
+        let body = response.text().await?;
+
+        if !status.is_success() {
+            return Err(BotError::Status(status.as_u16(), body));
+        }
+
+        parse_profile(&body).map_err(BotError::Parse)
     }
 }
 
@@ -410,6 +479,7 @@ mod tests {
             game: "lol".to_string(),
             queue_channel_id: "1".to_string(),
             time: time.to_string(),
+            season_number: None,
             teams: vec![],
         }
     }
@@ -506,5 +576,64 @@ mod tests {
         ] {
             assert!(parse_since(text).is_err(), "should reject: {:?}", text);
         }
+    }
+
+    #[test]
+    fn season_number_is_read_when_present_and_missing_is_none() {
+        assert_eq!(sample_match().season_number, None);
+        let with_season = SAMPLE.replace(r#""season_number": null"#, r#""season_number": 1"#);
+        let m = parse_matches(&with_season).unwrap().items.remove(0);
+        assert_eq!(m.season_number, Some(1));
+    }
+
+    #[test]
+    fn in_season_filters_by_season_number() {
+        let mut m = match_at("aaaa1111", "2026-12-13T03:44:06");
+        m.season_number = Some(1);
+        assert!(m.in_season(None));
+        assert!(m.in_season(Some(1)));
+        assert!(!m.in_season(Some(2)));
+        m.season_number = None;
+        assert!(m.in_season(None));
+        assert!(
+            !m.in_season(Some(1)),
+            "a game outside any season is not in season 1"
+        );
+    }
+
+    const PROFILE: &str = r#"{
+      "discord_id": "100000000000000001", "name": "Ann",
+      "pools": [
+        {"game": "lol", "queue_channel_id": null, "is_unique": false, "wins": 0, "losses": 0,
+         "total_games": 0, "mvp_votes": 0, "mmr": 834, "rank": 0},
+        {"game": "lol", "queue_channel_id": "1000000000000000001", "is_unique": true, "wins": 7,
+         "losses": 3, "total_games": 10, "mvp_votes": 4, "mmr": 1651.5, "rank": 2}
+      ],
+      "games": [{"ign": "Ann#NA1", "most_played_role": "mid"}]
+    }"#;
+
+    #[test]
+    fn parses_a_player_profile_and_finds_our_pool() {
+        let profile = parse_profile(PROFILE).unwrap();
+        assert_eq!(profile.pools.len(), 2);
+        let pool = profile.pool_for("1000000000000000001").unwrap();
+        assert_eq!((pool.wins, pool.losses, pool.mvp_votes), (7, 3, 4));
+        assert_eq!(pool.mmr, 1651.5);
+        assert!(profile.pool_for("999").is_none());
+    }
+
+    #[test]
+    fn a_profile_without_pools_is_empty_not_an_error() {
+        let profile = parse_profile("{}").unwrap();
+        assert!(profile.pools.is_empty());
+        assert!(parse_profile("not json").is_err());
+    }
+
+    #[test]
+    fn builds_the_player_url() {
+        assert_eq!(
+            player_url("https://api.example.com/v1/", "42", "7"),
+            "https://api.example.com/v1/guilds/42/players/7"
+        );
     }
 }

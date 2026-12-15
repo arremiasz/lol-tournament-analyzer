@@ -1,10 +1,16 @@
+mod boards;
 mod bot;
+mod config;
 mod db;
 mod game;
 mod import;
 mod rank;
 mod register;
 mod score;
+mod stats;
+mod sync;
+mod vision;
+mod web;
 
 use db::SaveError;
 use db::add_player;
@@ -15,6 +21,13 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 #[tokio::main]
 async fn main() -> Result<(), sqlx::Error> {
     dotenvy::dotenv().ok();
+    let config = match config::Config::load(|name| std::env::var(name).ok()) {
+        Ok(config) => config,
+        Err(message) => {
+            println!("{}", message);
+            return Ok(());
+        }
+    };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
@@ -23,7 +36,12 @@ async fn main() -> Result<(), sqlx::Error> {
         return Ok(());
     }
 
-    let pool = db::connect("tracker.db").await?;
+    if let ["bot-player", discord_id] = args.as_slice() {
+        handle_bot_player(&config, discord_id).await;
+        return Ok(());
+    }
+
+    let pool = db::connect(&config.database_path).await?;
 
     match args.as_slice() {
         ["register", riot_id, discord_id, rank] => {
@@ -50,7 +68,8 @@ async fn main() -> Result<(), sqlx::Error> {
             }
         }
         ["save-game", path] => handle_save_game(&pool, path).await,
-        ["bot-import", since] => handle_bot_import(&pool, since).await,
+        ["bot-import", since] => handle_bot_import(&pool, since, &config).await,
+        ["serve"] => handle_serve(pool, config).await,
         ["stats"] => {
             let stats = db::player_stats(&pool).await?;
             let standings = score::standings(&stats);
@@ -79,6 +98,10 @@ async fn main() -> Result<(), sqlx::Error> {
             println!("  bot-import <YYYY-MM-DD> - Import bot matches since a UTC date");
             println!("  stats - Show player statistics");
             println!("  bot-matches - Fetch matches from the inhouse queue bot");
+            println!(
+                "  bot-player <discord_id> - Show one player's MMR and MVP votes from the bot"
+            );
+            println!("  serve - Start the web server (needs TRACKER_PASSWORD)");
         }
     }
 
@@ -126,7 +149,7 @@ async fn handle_bot_matches() {
     }
 }
 
-async fn handle_bot_import(pool: &SqlitePool, since: &str) {
+async fn handle_bot_import(pool: &SqlitePool, since: &str, config: &config::Config) {
     let since = match bot::parse_since(since) {
         Ok(since) => since,
         Err(error) => {
@@ -134,74 +157,106 @@ async fn handle_bot_import(pool: &SqlitePool, since: &str) {
             return;
         }
     };
-
-    let token = match std::env::var("INHOUSE_TOKEN") {
-        Ok(token) if !token.trim().is_empty() => token,
-        _ => {
-            println!("Missing required environment variable: INHOUSE_TOKEN");
-            return;
-        }
+    let Some(client) = bot_client(config) else {
+        println!("Set INHOUSE_TOKEN and INHOUSE_GUILD_ID first.");
+        return;
     };
-    let guild_id = match std::env::var("INHOUSE_GUILD_ID") {
-        Ok(guild_id) if !guild_id.trim().is_empty() => guild_id,
-        _ => {
-            println!("Missing required environment variable: INHOUSE_GUILD_ID");
-            return;
-        }
-    };
-
-    let client = bot::BotClient::new(token, guild_id);
-    let mut matches = match client.fetch_matches_since(since).await {
+    let matches = match client.fetch_matches_since(since).await {
         Ok(matches) => matches,
         Err(error) => {
             println!("Error fetching bot matches: {:?}", error);
             return;
         }
     };
-    matches.reverse();
+    match sync::import_matches(pool, matches, config.season).await {
+        Ok(summary) => {
+            for line in &summary.lines {
+                println!("{}", line);
+            }
+            println!(
+                "Finished: {} imported, {} already there, {} skipped.",
+                summary.imported, summary.already_there, summary.skipped
+            );
+        }
+        Err(error) => println!("Database error: {}", error),
+    }
+}
 
-    let players = match db::list_players(pool).await {
-        Ok(players) => players,
+fn bot_client(config: &config::Config) -> Option<bot::BotClient> {
+    Some(bot::BotClient::new(
+        config.bot_token.clone()?,
+        config.guild_id.clone()?,
+    ))
+}
+
+async fn handle_serve(pool: SqlitePool, config: config::Config) {
+    if let Err(message) = config.check_for_serving() {
+        println!("{}", message);
+        return;
+    }
+    if config.anthropic_key.is_none() {
+        println!("Note: ANTHROPIC_API_KEY is not set, so screenshots cannot be read.");
+    }
+    if bot_client(&config).is_none() {
+        println!("Note: INHOUSE_TOKEN / INHOUSE_GUILD_ID are not set, so the bot is not used.");
+    }
+    if config.queue_channel.is_none() {
+        println!("Note: INHOUSE_QUEUE_CHANNEL is not set, so MVP votes and live MMR are skipped.");
+    }
+
+    let state = std::sync::Arc::new(web::AppState {
+        pool,
+        password: config.password.clone(),
+        vision: config
+            .anthropic_key
+            .clone()
+            .map(|key| vision::VisionClient::new(key, config.vision_model.clone())),
+        bot: bot_client(&config),
+        queue_channel: config.queue_channel.clone(),
+        season: config.season,
+        boards_cache: tokio::sync::Mutex::new(None),
+    });
+
+    let listener = match tokio::net::TcpListener::bind(&config.bind_addr).await {
+        Ok(listener) => listener,
         Err(error) => {
-            println!("Error loading registered players: {}", error);
+            println!("Cannot listen on {}: {}", config.bind_addr, error);
             return;
         }
     };
+    println!("Listening on http://{}", config.bind_addr);
+    if let Err(error) = axum::serve(listener, web::router(state)).await {
+        println!("Server error: {}", error);
+    }
+}
 
-    let mut imported = 0;
-    let mut already_there = 0;
-    let mut skipped = 0;
-
-    for game in matches {
-        let plan = match import::plan_import(&game, &players) {
-            Ok(plan) => plan,
-            Err(error) => {
-                println!("SKIPPED {}: {}", game.game_id, error);
-                skipped += 1;
-                continue;
+async fn handle_bot_player(config: &config::Config, discord_id: &str) {
+    let Some(client) = bot_client(config) else {
+        println!("Set INHOUSE_TOKEN and INHOUSE_GUILD_ID first.");
+        return;
+    };
+    match client.get_profile(discord_id).await {
+        Ok(profile) => {
+            for pool in &profile.pools {
+                println!(
+                    "queue channel {:?}: MMR {}, MVP votes {}, {}-{}",
+                    pool.queue_channel_id, pool.mmr, pool.mvp_votes, pool.wins, pool.losses
+                );
             }
-        };
-
-        match db::import_game(pool, &plan).await {
-            Ok(_) => {
-                println!("IMPORTED {}", game.game_id);
-                imported += 1;
-            }
-            Err(SaveError::DuplicateGame(_)) => {
-                println!("already imported {}", game.game_id);
-                already_there += 1;
-            }
-            Err(error) => {
-                println!("SKIPPED {}: {:?}", game.game_id, error);
-                skipped += 1;
+            if let Some(channel) = &config.queue_channel {
+                println!(
+                    "Our queue channel ({}) {}.",
+                    channel,
+                    if profile.pool_for(channel).is_some() {
+                        "was found"
+                    } else {
+                        "was NOT found"
+                    }
+                );
             }
         }
+        Err(error) => println!("Error: {:?}", error),
     }
-
-    println!(
-        "Finished: {} imported, {} already there, {} skipped.",
-        imported, already_there, skipped
-    );
 }
 
 async fn handle_register(
@@ -253,5 +308,17 @@ async fn handle_save_game(pool: &SqlitePool, path: &str) {
         Err(SaveError::Database(e)) => {
             println!("Error: Database error - {}", e);
         }
+    }
+}
+
+/// INHOUSE_SEASON is optional. When set, only that bot season is imported.
+fn season_from_env() -> Result<Option<i64>, String> {
+    match std::env::var("INHOUSE_SEASON") {
+        Ok(value) if !value.trim().is_empty() => value
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| format!("INHOUSE_SEASON must be a number, got {:?}", value)),
+        _ => Ok(None),
     }
 }

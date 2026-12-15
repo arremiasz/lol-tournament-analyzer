@@ -184,6 +184,7 @@ mod tests {
             game: "lol".to_string(),
             queue_channel_id: "1".to_string(),
             time: "2026-12-13T03:44:06".to_string(),
+            season_number: None,
             teams: vec![bot_team("blue", "lost", 101), bot_team("red", "won", 201)],
         }
     }
@@ -370,9 +371,6 @@ mod tests {
     fn invalid_matches_show_their_own_message() {
         let error = ImportError::Invalid("Game x has 1 teams, expected 2.".to_string());
 
-        assert_eq!(
-            error.to_string(),
-            "Game x has 1 teams, expected 2."
-        );
+        assert_eq!(error.to_string(), "Game x has 1 teams, expected 2.");
     }
 }
