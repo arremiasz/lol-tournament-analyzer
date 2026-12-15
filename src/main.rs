@@ -41,17 +41,24 @@ async fn main() -> Result<(), sqlx::Error> {
         ["save-game", path] => handle_save_game(&pool, path).await,
         ["stats"] => {
             let stats = db::player_stats(&pool).await?;
-            for stat in stats {
+            let standings = score::standings(&stats);
+            println!("Ranked Players:");
+            for (i, s) in standings.ranked.iter().enumerate() {
                 println!(
-                    "Player: {}, Games: {}, W-L: {}-{}, KDA: {}/{}/{} - {:.2}",
-                    stat.riot_id,
-                    stat.games,
-                    stat.wins,
-                    stat.games - stat.wins,
-                    stat.kills,
-                    stat.deaths,
-                    stat.assists,
-                    (stat.kills + stat.assists) as f64 / stat.deaths.max(1) as f64
+                    "{}. {} - {} wins out of {} games",
+                    i + 1,
+                    s.riot_id,
+                    s.wins,
+                    s.games
+                );
+            }
+            println!("\nProvisional Players:");
+            for (i, s) in standings.provisional.iter().enumerate() {
+                println!(
+                    "{} - {} wins out of {} games",
+                    s.riot_id,
+                    s.wins,
+                    s.games
                 );
             }
         }
