@@ -27,6 +27,44 @@ pub async fn add_player(
     Ok(result.last_insert_rowid())
 }
 
+/// A player as the public pages show them. The Discord ID is never included.
+#[derive(Debug, PartialEq)]
+pub struct PlayerCard {
+    pub id: i64,
+    pub riot_id: String,
+    pub avatar_url: Option<String>,
+}
+
+pub async fn list_player_cards(pool: &SqlitePool) -> Result<Vec<PlayerCard>, sqlx::Error> {
+    let rows = sqlx::query("SELECT id, riot_id, avatar_url FROM players ORDER BY id")
+        .fetch_all(pool)
+        .await?;
+    let mut cards = Vec::new();
+    for row in rows {
+        cards.push(PlayerCard {
+            id: row.try_get("id")?,
+            riot_id: row.try_get("riot_id")?,
+            avatar_url: row.try_get("avatar_url")?,
+        });
+    }
+    Ok(cards)
+}
+
+/// Stores a profile picture link. Only plain https links are kept, because the page
+/// puts this address in an <img> tag. Returns whether it was stored.
+pub async fn set_avatar(pool: &SqlitePool, player_id: i64, url: &str) -> Result<bool, sqlx::Error> {
+    let url = url.trim();
+    if !url.starts_with("https://") || url.len() > 500 || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '<') {
+        return Ok(false);
+    }
+    sqlx::query("UPDATE players SET avatar_url = ? WHERE id = ?")
+        .bind(url)
+        .bind(player_id)
+        .execute(pool)
+        .await?;
+    Ok(true)
+}
+
 pub async fn list_players(pool: &SqlitePool) -> Result<Vec<Player>, sqlx::Error> {
     let rows = sqlx::query("SELECT id, riot_id, discord_id, seed_lp FROM players ORDER BY id")
         .fetch_all(pool)
@@ -61,12 +99,25 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             riot_id TEXT NOT NULL UNIQUE COLLATE NOCASE,
             discord_id TEXT UNIQUE,
-            seed_lp INTEGER CHECK(seed_lp >= 0)
+            seed_lp INTEGER CHECK(seed_lp >= 0),
+            avatar_url TEXT
         );
         ",
     )
     .execute(&pool)
     .await?;
+
+    // databases made before profile pictures existed get the column added
+    let has_avatar: i64 =
+        sqlx::query("SELECT COUNT(*) AS n FROM pragma_table_info('players') WHERE name = 'avatar_url'")
+            .fetch_one(&pool)
+            .await?
+            .try_get("n")?;
+    if has_avatar == 0 {
+        sqlx::query("ALTER TABLE players ADD COLUMN avatar_url TEXT")
+            .execute(&pool)
+            .await?;
+    }
 
     sqlx::query(
         "
@@ -1770,5 +1821,64 @@ mod tests {
         apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
         apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
         assert_eq!(get_screenshot(&pool, "bot-1").await.unwrap().unwrap().1, vec![1, 2, 3]);
+    }
+
+    // --- profile pictures ---
+
+    #[tokio::test]
+    async fn avatars_are_stored_and_listed_without_discord_ids() {
+        let (_dir, pool) = test_db().await;
+        let id = add_player(&pool, "Ann#NA1", None, Some("100000000000000001")).await.unwrap();
+        assert!(set_avatar(&pool, id, "https://cdn.discordapp.com/avatars/1/a.png").await.unwrap());
+        let cards = list_player_cards(&pool).await.unwrap();
+        assert_eq!(cards[0].avatar_url.as_deref(), Some("https://cdn.discordapp.com/avatars/1/a.png"));
+        assert_eq!(cards[0].riot_id, "Ann#NA1");
+    }
+
+    #[tokio::test]
+    async fn a_new_avatar_replaces_the_old_one() {
+        let (_dir, pool) = test_db().await;
+        let id = add_player(&pool, "Ann#NA1", None, None).await.unwrap();
+        set_avatar(&pool, id, "https://cdn.example.com/one.png").await.unwrap();
+        set_avatar(&pool, id, "https://cdn.example.com/two.png").await.unwrap();
+        assert_eq!(list_player_cards(&pool).await.unwrap()[0].avatar_url.as_deref(), Some("https://cdn.example.com/two.png"));
+    }
+
+    #[tokio::test]
+    async fn unsafe_avatar_links_are_not_stored() {
+        let (_dir, pool) = test_db().await;
+        let id = add_player(&pool, "Ann#NA1", None, None).await.unwrap();
+        for bad in [
+            "http://cdn.example.com/a.png",
+            "javascript:alert(1)",
+            "data:image/svg+xml;base64,AAAA",
+            "https://x.com/a\".onerror=alert(1)",
+            "https://x.com/a b.png",
+            "",
+        ] {
+            assert!(!set_avatar(&pool, id, bad).await.unwrap(), "{:?} must be refused", bad);
+        }
+        assert_eq!(list_player_cards(&pool).await.unwrap()[0].avatar_url, None);
+    }
+
+    #[tokio::test]
+    async fn an_older_database_gets_the_avatar_column() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("old.db");
+        // the players table as it was before avatars
+        {
+            let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+            let old = SqlitePool::connect_with(options).await.unwrap();
+            sqlx::query("CREATE TABLE players (id INTEGER PRIMARY KEY AUTOINCREMENT, riot_id TEXT NOT NULL UNIQUE COLLATE NOCASE, discord_id TEXT UNIQUE, seed_lp INTEGER)")
+                .execute(&old).await.unwrap();
+            sqlx::query("INSERT INTO players (riot_id) VALUES ('Old#NA1')").execute(&old).await.unwrap();
+            old.close().await;
+        }
+        let pool = connect(path.to_str().unwrap()).await.unwrap();
+        let cards = list_player_cards(&pool).await.unwrap();
+        assert_eq!(cards.len(), 1, "the existing player is kept");
+        assert_eq!(cards[0].avatar_url, None);
+        // opening it a second time does not try to add the column again
+        connect(path.to_str().unwrap()).await.unwrap();
     }
 }

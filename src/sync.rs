@@ -27,6 +27,21 @@ pub async fn import_matches(
     let players = db::list_players(pool).await?;
     let mut summary = ImportSummary::default();
 
+    // profile pictures, oldest game first so the newest picture wins
+    for game in &matches {
+        for team in &game.teams {
+            for bot_player in &team.players {
+                let Some(url) = &bot_player.avatar_url else { continue };
+                let known = players
+                    .iter()
+                    .find(|p| p.discord_id.as_deref() == Some(bot_player.user_id.as_str()));
+                if let Some(player) = known {
+                    db::set_avatar(pool, player.id, url).await?;
+                }
+            }
+        }
+    }
+
     for game in matches {
         let plan = match plan_import(&game, &players) {
             Ok(plan) => plan,
@@ -76,8 +91,8 @@ mod tests {
 
     fn player_json(user: i64, role: &str) -> String {
         format!(
-            r#"{{"user_id":"{}","name":"P{}","role":"{}","game_character":null,"old_mmr":834,"now_mmr":900,"mmr_change":66}}"#,
-            user, user, role
+            r#"{{"user_id":"{}","name":"P{}","avatar_url":"https://cdn.example.com/{}.png","role":"{}","game_character":null,"old_mmr":834,"now_mmr":900,"mmr_change":66}}"#,
+            user, user, user, role
         )
     }
 
@@ -229,5 +244,31 @@ mod tests {
         let summary = import_matches(&pool, list, Some(1)).await.unwrap();
 
         assert_eq!(summary.lines, ["IMPORTED early001", "IMPORTED late0002"]);
+    }
+
+    #[tokio::test]
+    async fn profile_pictures_are_saved_for_registered_players_and_the_newest_wins() {
+        let (_dir, pool) = test_db().await;
+        register_ten(&pool).await;
+        let newer = match_json("bbbb2222", "2026-12-14T03:00:00", "1")
+            .replace("cdn.example.com/100000000000000001.png", "cdn.example.com/new-ann.png");
+        let list = matches(&[newer, match_json("aaaa1111", "2026-12-13T03:00:00", "1")]);
+
+        import_matches(&pool, list, Some(1)).await.unwrap();
+
+        let cards = db::list_player_cards(&pool).await.unwrap();
+        assert_eq!(cards[0].avatar_url.as_deref(), Some("https://cdn.example.com/new-ann.png"));
+        assert_eq!(cards[1].avatar_url.as_deref(), Some("https://cdn.example.com/100000000000000002.png"));
+    }
+
+    #[tokio::test]
+    async fn a_match_without_pictures_leaves_them_alone() {
+        let (_dir, pool) = test_db().await;
+        register_ten(&pool).await;
+        import_matches(&pool, matches(&[match_json("aaaa1111", "2026-12-13T03:00:00", "1")]), None).await.unwrap();
+        let without = match_json("bbbb2222", "2026-12-14T03:00:00", "1").replace("\"avatar_url\":", "\"other\":");
+        import_matches(&pool, matches(&[without]), None).await.unwrap();
+        let cards = db::list_player_cards(&pool).await.unwrap();
+        assert!(cards.iter().all(|c| c.avatar_url.is_some()));
     }
 }

@@ -6,6 +6,7 @@ use crate::boards;
 use crate::bot::BotClient;
 use crate::db::{self, RosterEntry};
 use crate::game::Team;
+use crate::history;
 use crate::score;
 use crate::stats::{GameStats, StatsError, StatsRow, TeamTotals, check_stats};
 use crate::sync;
@@ -44,6 +45,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/standings", get(standings))
         .route("/api/boards", get(boards_route))
         .route("/api/games", get(games))
+        .route("/api/players", get(players))
+        .route("/api/history", get(history_route))
+        .route("/api/auth", post(auth_check))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
         .route(
@@ -111,6 +115,50 @@ fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
 /// The whole front end is one page, built into the program so Docker needs nothing extra.
 async fn index() -> Html<&'static str> {
     Html(include_str!("index.html"))
+}
+
+/// Lets the page ask "is this key the real one?" so it only shows the editing tools to the owner.
+async fn auth_check(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Everyone's picture and name. Discord IDs never leave the server.
+async fn players(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let cards = db::list_player_cards(&state.pool).await?;
+    Ok(Json(json!(
+        cards
+            .iter()
+            .map(|c| json!({ "id": c.id, "riot_id": c.riot_id, "avatar_url": c.avatar_url }))
+            .collect::<Vec<_>>()
+    )))
+}
+
+fn series_json(list: &[history::Series]) -> Value {
+    json!(
+        list.iter()
+            .map(|s| json!({ "player_id": s.player_id, "values": s.values }))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// How every player's numbers moved game by game, for the big graph.
+async fn history_route(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let games = history::load_games(&state.pool).await?;
+    let h = history::build(&games);
+    Ok(Json(json!({
+        "games": h.games.iter().map(|g| json!({
+            "bot_game_id": g.bot_game_id, "played_at": g.played_at,
+            "winning_team": g.winning_team, "player_ids": g.player_ids,
+        })).collect::<Vec<_>>(),
+        "players": h.players.iter().map(|(id, name)| json!({ "id": id, "riot_id": name })).collect::<Vec<_>>(),
+        "metrics": {
+            "score": series_json(&h.score),
+            "mmr": series_json(&h.mmr),
+            "vs_seed": series_json(&h.vs_seed),
+            "performance": series_json(&h.performance),
+        },
+    })))
 }
 
 async fn health() -> Json<Value> {
@@ -402,11 +450,13 @@ async fn screenshot(
     Ok(Json(review_json(&review, &roster)))
 }
 
-/// The saved screenshot. Open like the rest of the reads, because an <img> tag cannot send a password.
+/// The saved screenshot. Only the owner sees these, so the page fetches it with the key and shows a local copy.
 async fn screenshot_image(
     State(state): State<Shared>,
+    headers: HeaderMap,
     Path(bot_game_id): Path<String>,
 ) -> Result<Response, ApiError> {
+    authorize(&state, &headers)?;
     match db::get_screenshot(&state.pool, &bot_game_id).await? {
         Some((media_type, bytes)) => Ok((
             [
@@ -540,6 +590,13 @@ mod tests {
 
     fn get_req(path: &str) -> Request<Body> {
         Request::get(path).body(Body::empty()).unwrap()
+    }
+
+    fn authed_get(path: &str) -> Request<Body> {
+        Request::get(path)
+            .header("authorization", format!("Bearer {}", PASSWORD))
+            .body(Body::empty())
+            .unwrap()
     }
 
     fn post_json(path: &str, password: Option<&str>, body: Value) -> Request<Body> {
@@ -798,12 +855,12 @@ mod tests {
     #[tokio::test]
     async fn the_saved_picture_is_served_back_with_its_type() {
         let (_d, state, _) = setup().await;
-        let (status, _) = call(&state, get_req("/api/games/g1/screenshot")).await;
+        let (status, _) = call(&state, authed_get("/api/games/g1/screenshot")).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
         call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
 
-        let response = router(state.clone()).oneshot(get_req("/api/games/g1/screenshot")).await.unwrap();
+        let response = router(state.clone()).oneshot(authed_get("/api/games/g1/screenshot")).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "image/png");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
@@ -988,5 +1045,74 @@ mod tests {
         assert_eq!(saved[0]["champion"], "Champ0");
         assert_eq!(saved[0]["kills"], 3);
         assert_eq!(saved[0]["gold"], 10_000);
+    }
+
+    // --- the new public pages and the key check ---
+
+    #[tokio::test]
+    async fn screenshots_are_not_public() {
+        let (_d, state, _) = setup().await;
+        call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+        let (status, _) = call(&state, get_req("/api/games/g1/screenshot")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let wrong = Request::get("/api/games/g1/screenshot")
+            .header("authorization", "Bearer nope-nope")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(call(&state, wrong).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_key_check_accepts_only_the_real_key() {
+        let (_d, state, _) = setup().await;
+        let (status, body) = call(&state, post_json("/api/auth", Some(PASSWORD), json!({}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(call(&state, post_json("/api/auth", Some("wrong-password"), json!({}))).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(call(&state, post_json("/api/auth", None, json!({}))).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn players_are_listed_with_pictures_and_without_discord_ids() {
+        let (_d, state, ids) = setup().await;
+        db::set_avatar(&state.pool, ids[0], "https://cdn.example/a.png").await.unwrap();
+        let (status, body) = call(&state, get_req("/api/players")).await;
+        assert_eq!(status, StatusCode::OK);
+        let list = body.as_array().unwrap();
+        assert_eq!(list.len(), ids.len());
+        let first = list.iter().find(|p| p["id"] == ids[0]).unwrap();
+        assert_eq!(first["avatar_url"], "https://cdn.example/a.png");
+        assert!(list.iter().all(|p| p.get("discord_id").is_none()));
+        assert!(!body.to_string().to_lowercase().contains("discord"));
+    }
+
+    #[tokio::test]
+    async fn history_has_one_more_point_than_games_for_every_series() {
+        let (_d, state, _) = setup().await;
+        let (status, body) = call(&state, get_req("/api/history")).await;
+        assert_eq!(status, StatusCode::OK);
+        let games = body["games"].as_array().unwrap().len();
+        assert!(games >= 1);
+        assert_eq!(body["players"].as_array().unwrap().len(), 10);
+        for metric in ["score", "performance"] {
+            let list = body["metrics"][metric].as_array().unwrap();
+            assert_eq!(list.len(), 10, "{}", metric);
+            assert!(list.iter().all(|s| s["values"].as_array().unwrap().len() == games + 1));
+        }
+        assert!(body["metrics"]["mmr"].is_array() && body["metrics"]["vs_seed"].is_array());
+    }
+
+    #[tokio::test]
+    async fn history_is_empty_but_valid_with_no_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
+        let state = Arc::new(AppState {
+            pool, password: PASSWORD.into(), vision: None, bot: None,
+            queue_channel: None, season: None, boards_cache: Mutex::new(None),
+        });
+        let (status, body) = call(&state, get_req("/api/history")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["games"].as_array().unwrap().is_empty());
+        assert!(body["metrics"]["score"].as_array().unwrap().is_empty());
     }
 }

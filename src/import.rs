@@ -151,6 +151,7 @@ mod tests {
             name: name.to_string(),
             role: role.to_string(),
             game_character: None,
+            avatar_url: None,
             old_mmr: old,
             now_mmr: now,
             mmr_change: now - old,
