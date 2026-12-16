@@ -15,6 +15,10 @@ pub struct Config {
     pub auto_import_minutes: u64,
     /// Bot games before this moment (unix seconds, from INHOUSE_SINCE=YYYY-MM-DD, UTC) are ignored; 0 = no limit.
     pub since: i64,
+    /// Twitch developer app, to tell whether the stream is live. Both needed, or neither.
+    pub twitch_client_id: Option<String>,
+    pub twitch_client_secret: Option<String>,
+    pub twitch_channel: String,
 }
 
 fn present(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -57,6 +61,9 @@ impl Config {
             season,
             auto_import_minutes,
             since,
+            twitch_client_id: present(&lookup, "TWITCH_CLIENT_ID"),
+            twitch_client_secret: present(&lookup, "TWITCH_CLIENT_SECRET"),
+            twitch_channel: present(&lookup, "TWITCH_CHANNEL").unwrap_or_else(|| "space__spaghetti".to_string()),
         })
     }
 

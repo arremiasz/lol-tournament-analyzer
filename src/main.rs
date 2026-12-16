@@ -14,6 +14,7 @@ mod score;
 mod stats;
 mod sync;
 mod vision;
+mod twitch;
 mod web;
 
 use db::SaveError;
@@ -220,6 +221,10 @@ async fn handle_serve(pool: SqlitePool, config: config::Config) {
         season: config.season,
         since: config.since,
         boards_cache: tokio::sync::Mutex::new(None),
+        twitch: match (&config.twitch_client_id, &config.twitch_client_secret) {
+            (Some(id), Some(secret)) => Some(twitch::TwitchClient::new(id.clone(), secret.clone(), config.twitch_channel.clone())),
+            _ => None,
+        },
     });
 
     let listener = match tokio::net::TcpListener::bind(&config.bind_addr).await {

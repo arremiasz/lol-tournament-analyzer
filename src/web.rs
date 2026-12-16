@@ -38,6 +38,8 @@ pub struct AppState {
     /// Ignore bot games before this time (unix seconds); 0 means no limit.
     pub since: i64,
     pub boards_cache: Mutex<Option<(Instant, Value)>>,
+    /// Asks Twitch if the stream is live; None when no developer app is configured.
+    pub twitch: Option<crate::twitch::TwitchClient>,
 }
 
 pub type Shared = Arc<AppState>;
@@ -52,6 +54,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/games", get(games))
         .route("/api/players", get(players))
         .route("/api/history", get(history_route))
+        .route("/api/live", get(live_route))
         .route("/api/auth", post(auth_check))
         .route("/api/admin/players", get(admin_players).post(admin_add_player))
         .route("/api/admin/players/{id}/rename", post(admin_rename_player))
@@ -330,6 +333,20 @@ fn vs_seed_json(e: &boards::VsSeedEntry, rank: (usize, bool)) -> Value {
         "gain": e.gain, "expected_gain": e.expected_gain, "vs_seed": e.vs_seed,
         "rank": rank.0, "tied": rank.1,
     })
+}
+
+/// Whether the stream is live. `configured: false` tells the page to use the player's own events.
+async fn live_route(State(state): State<Shared>) -> Json<Value> {
+    match &state.twitch {
+        None => Json(json!({"configured": false, "live": false})),
+        Some(client) => match client.is_live().await {
+            Ok(live) => Json(json!({"configured": true, "live": live, "channel": client.channel})),
+            Err(error) => {
+                println!("Twitch check failed: {}", error);
+                Json(json!({"configured": true, "live": false, "channel": client.channel}))
+            }
+        },
+    }
 }
 
 async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
@@ -684,7 +701,7 @@ mod tests {
             queue_channel: None,
             season: Some(1),
             since: 0,
-            boards_cache: Mutex::new(None),
+            boards_cache: Mutex::new(None), twitch: None,
         });
         (dir, state, ids)
     }
@@ -801,7 +818,7 @@ mod tests {
             queue_channel: None,
             season: None,
             since: 0,
-            boards_cache: Mutex::new(None),
+            boards_cache: Mutex::new(None), twitch: None,
         });
         let (status, _) = call(
             &open,
@@ -1251,7 +1268,7 @@ mod tests {
         let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
         let state = Arc::new(AppState {
             pool, password: PASSWORD.into(), vision: None, bot: None,
-            queue_channel: None, season: None, since: 0, boards_cache: Mutex::new(None),
+            queue_channel: None, season: None, since: 0, boards_cache: Mutex::new(None), twitch: None,
         });
         let (status, body) = call(&state, get_req("/api/history")).await;
         assert_eq!(status, StatusCode::OK);
