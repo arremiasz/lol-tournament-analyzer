@@ -367,17 +367,19 @@ function tierFor(mmr) {
   return { tier: TIERS[t], label: TIERS[t][0].toUpperCase() + TIERS[t].slice(1) + " " + DIVS[Math.min(3, Math.floor((m - t * 400) / 100))] };
 }
 const CREST_BASE = "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/";
+const crestUrl = {};   // tier -> the address that worked (or "" when neither did), so a tier is only probed once
 function crest(card, size) {
   const t = card ? tierFor(card.seed_mmr) : null;
-  if (!t) return null;
+  if (!t || crestUrl[t.tier] === "") return null;
   // some tiers (emerald, for one) only exist as .svg, so try .png first and fall back to .svg
-  const img = el("img", { class: "crest", src: CREST_BASE + t.tier + ".png",
+  const img = el("img", { class: "crest", src: crestUrl[t.tier] || CREST_BASE + t.tier + ".png",
     alt: t.label, title: "Started at " + t.label + " (" + card.seed_mmr + " MMR)", loading: "lazy", referrerpolicy: "no-referrer" });
   if (size) { img.style.width = size + "px"; img.style.height = size + "px"; }
-  let triedSvg = false;
+  let triedSvg = crestUrl[t.tier] === CREST_BASE + t.tier + ".svg";
+  img.addEventListener("load", () => { crestUrl[t.tier] = img.src; });
   img.addEventListener("error", () => {
     if (!triedSvg) { triedSvg = true; img.src = CREST_BASE + t.tier + ".svg"; }
-    else img.remove();
+    else { crestUrl[t.tier] = ""; img.remove(); }
   });
   return img;
 }
@@ -637,7 +639,7 @@ function buildGraph(H) {
   const host = el("div", { class: "graphhost" });
   const legend = el("div", { class: "legend" });
   const hint = el("div", { class: "muted", style: "font-size:12px;margin-top:6px" });
-  let tip = null, hoverBits = null, parts = null;
+  let tip = null, hoverBits = null, parts = null, tipKey = null;
 
   const setMetric = k => { ui.metric = k; ui.pinned.clear(); ui.hover = null; drawAll(); };
   const setMode = k => { ui.mode = k; ui.hover = null; drawAll(); };
@@ -751,6 +753,7 @@ function buildGraph(H) {
     root2.append(hit);
 
     tip = el("div", { class: "tip", style: "display:none" });
+    tipKey = null;
     put(host, root2, tip);
     drawLegend();
     applyStyles();
@@ -795,6 +798,9 @@ function buildGraph(H) {
     const ks = [...ui.hover.near];
     hoverBits.list.forEach((s, k) => { if (ui.pinned.has(s.player_id) && !ks.includes(k)) ks.push(k); });
     const shown = ks.slice(0, 7);
+    const key = [ui.metric, ui.mode, i, ks.join(",")].join("|");
+    if (key === tipKey) { placeTip(); return; }   // same content: just follow the cursor, no flicker
+    tipKey = key;
     const dp = ui.metric === "mmr" || ui.metric === "vs_seed" ? 0 : 1;
     const rowFor = (k, n) => {
       const s = hoverBits.list[k], card = cards[s.player_id], v = s.values[i];
@@ -807,6 +813,9 @@ function buildGraph(H) {
     };
     put(tip, el("div", { class: "t", text: game ? "After game " + i + " · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" : "Start of the season" }),
       shown.map(rowFor), ks.length > shown.length ? el("div", { class: "muted", style: "font-size:11px;margin-top:4px", text: "+" + (ks.length - shown.length) + " more under the cursor" }) : null);
+    placeTip();
+  }
+  function placeTip() {
     tip.style.display = "block";
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     let left = ui.hover.mx + 16; if (left + tw > ui.hover.width - 4) left = ui.hover.mx - tw - 16;
