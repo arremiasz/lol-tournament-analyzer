@@ -25,9 +25,24 @@ fn free_name(bot_name: &str, user_id: &str, players: &[db::Player]) -> String {
     if !taken(&base) {
         return base;
     }
-    let tail: String = user_id.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+    let tail: String = user_id
+        .chars()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
     let with_tail = format!("{} ({})", base.chars().take(34).collect::<String>(), tail);
-    if !taken(&with_tail) { with_tail } else { format!("{} ({})", base.chars().take(18).collect::<String>(), user_id) }
+    if !taken(&with_tail) {
+        with_tail
+    } else {
+        format!(
+            "{} ({})",
+            base.chars().take(18).collect::<String>(),
+            user_id
+        )
+    }
 }
 
 /// Imports the matches, oldest first, keeping only the given season (if any).
@@ -43,18 +58,27 @@ pub async fn import_matches(
     matches.sort_by(|a, b| a.time.cmp(&b.time));
 
     let mut players = db::list_players(pool).await?;
-    let mut summary = ImportSummary { other_season, ..ImportSummary::default() };
+    let mut summary = ImportSummary {
+        other_season,
+        ..ImportSummary::default()
+    };
 
     // anyone the bot knows that we do not gets registered under the name the bot shows
     for game in &matches {
         for team in &game.teams {
             for bot_player in &team.players {
-                if players.iter().any(|p| p.discord_id.as_deref() == Some(bot_player.user_id.as_str())) {
+                if players
+                    .iter()
+                    .any(|p| p.discord_id.as_deref() == Some(bot_player.user_id.as_str()))
+                {
                     continue;
                 }
                 let name = free_name(&bot_player.name, &bot_player.user_id, &players);
                 db::add_player(pool, &name, None, Some(&bot_player.user_id)).await?;
-                summary.lines.push(format!("REGISTERED {} (rename it on the Players page if you like)", name));
+                summary.lines.push(format!(
+                    "REGISTERED {} (rename it on the Players page if you like)",
+                    name
+                ));
                 summary.registered += 1;
                 players = db::list_players(pool).await?;
             }
@@ -65,7 +89,9 @@ pub async fn import_matches(
     for game in &matches {
         for team in &game.teams {
             for bot_player in &team.players {
-                let Some(url) = &bot_player.avatar_url else { continue };
+                let Some(url) = &bot_player.avatar_url else {
+                    continue;
+                };
                 let known = players
                     .iter()
                     .find(|p| p.discord_id.as_deref() == Some(bot_player.user_id.as_str()));
@@ -265,25 +291,57 @@ mod tests {
 
         let summary = import_matches(&pool, list, Some(1)).await.unwrap();
 
-        assert_eq!((summary.imported, summary.skipped, summary.registered), (2, 0, 10));
-        assert_eq!(summary.lines.iter().filter(|l| l.starts_with("REGISTERED")).count(), 10);
+        assert_eq!(
+            (summary.imported, summary.skipped, summary.registered),
+            (2, 0, 10)
+        );
+        assert_eq!(
+            summary
+                .lines
+                .iter()
+                .filter(|l| l.starts_with("REGISTERED"))
+                .count(),
+            10
+        );
         assert_eq!(db::list_players(&pool).await.unwrap().len(), 20);
         // asking again registers nobody twice
-        let again = import_matches(&pool, matches(&[match_json("bbbb2222", "2026-12-13T04:44:06", "1")
-            .replace("1000000000000000", "2000000000000000")]), Some(1)).await.unwrap();
+        let again = import_matches(
+            &pool,
+            matches(&[match_json("bbbb2222", "2026-12-13T04:44:06", "1")
+                .replace("1000000000000000", "2000000000000000")]),
+            Some(1),
+        )
+        .await
+        .unwrap();
         assert_eq!((again.registered, again.already_there), (0, 1));
     }
 
     #[tokio::test]
     async fn a_new_player_gets_the_bots_name_and_picture() {
         let (_dir, pool) = test_db().await;
-        import_matches(&pool, matches(&[match_json("aaaa1111", "2026-12-13T03:44:06", "1")]), Some(1)).await.unwrap();
+        import_matches(
+            &pool,
+            matches(&[match_json("aaaa1111", "2026-12-13T03:44:06", "1")]),
+            Some(1),
+        )
+        .await
+        .unwrap();
         let players = db::list_players(&pool).await.unwrap();
         assert_eq!(players.len(), 10);
-        assert!(players.iter().all(|p| p.discord_id.is_some() && p.seed_lp.is_none()));
+        assert!(
+            players
+                .iter()
+                .all(|p| p.discord_id.is_some() && p.seed_lp.is_none())
+        );
         let cards = db::list_player_cards(&pool).await.unwrap();
-        assert!(cards.iter().all(|c| c.avatar_url.is_some()), "pictures come with the first import");
-        assert!(cards.iter().all(|c| c.seed_mmr == Some(834)), "start MMR comes from the first game");
+        assert!(
+            cards.iter().all(|c| c.avatar_url.is_some()),
+            "pictures come with the first import"
+        );
+        assert!(
+            cards.iter().all(|c| c.seed_mmr == Some(834)),
+            "start MMR comes from the first game"
+        );
     }
 
     #[tokio::test]
@@ -293,18 +351,38 @@ mod tests {
         let existing = db::list_players(&pool).await.unwrap().remove(0).riot_id;
         // a new person (new Discord id) whose bot name is the same as someone already registered
         let json = match_json("bbbb2222", "2026-12-13T04:44:06", "1")
-            .replace("\"user_id\":\"100000000000000001\"", "\"user_id\":\"900000000000007777\"")
-            .replace("\"name\":\"P100000000000000001\"", &format!("\"name\":\"{}\"", existing));
-        let summary = import_matches(&pool, matches(&[json]), Some(1)).await.unwrap();
+            .replace(
+                "\"user_id\":\"100000000000000001\"",
+                "\"user_id\":\"900000000000007777\"",
+            )
+            .replace(
+                "\"name\":\"P100000000000000001\"",
+                &format!("\"name\":\"{}\"", existing),
+            );
+        let summary = import_matches(&pool, matches(&[json]), Some(1))
+            .await
+            .unwrap();
         assert_eq!(summary.registered, 1);
-        assert!(summary.lines.iter().any(|l| l.contains(&format!("{} (7777)", existing))), "{:?}", summary.lines);
+        assert!(
+            summary
+                .lines
+                .iter()
+                .any(|l| l.contains(&format!("{} (7777)", existing))),
+            "{:?}",
+            summary.lines
+        );
     }
 
     #[test]
     fn free_name_falls_back_when_the_bot_name_is_unusable() {
         assert_eq!(free_name("   ", "123456789012345678", &[]), "Player");
         assert_eq!(free_name("Ann", "123456789012345678", &[]), "Ann");
-        let taken = vec![db::Player { id: 1, riot_id: "ann".into(), discord_id: None, seed_lp: None }];
+        let taken = vec![db::Player {
+            id: 1,
+            riot_id: "ann".into(),
+            discord_id: None,
+            seed_lp: None,
+        }];
         assert_eq!(free_name("Ann", "123456789012345678", &taken), "Ann (5678)");
     }
 
@@ -327,24 +405,41 @@ mod tests {
     async fn profile_pictures_are_saved_for_registered_players_and_the_newest_wins() {
         let (_dir, pool) = test_db().await;
         register_ten(&pool).await;
-        let newer = match_json("bbbb2222", "2026-12-14T03:00:00", "1")
-            .replace("cdn.example.com/100000000000000001.png", "cdn.example.com/new-ann.png");
+        let newer = match_json("bbbb2222", "2026-12-14T03:00:00", "1").replace(
+            "cdn.example.com/100000000000000001.png",
+            "cdn.example.com/new-ann.png",
+        );
         let list = matches(&[newer, match_json("aaaa1111", "2026-12-13T03:00:00", "1")]);
 
         import_matches(&pool, list, Some(1)).await.unwrap();
 
         let cards = db::list_player_cards(&pool).await.unwrap();
-        assert_eq!(cards[0].avatar_url.as_deref(), Some("https://cdn.example.com/new-ann.png"));
-        assert_eq!(cards[1].avatar_url.as_deref(), Some("https://cdn.example.com/100000000000000002.png"));
+        assert_eq!(
+            cards[0].avatar_url.as_deref(),
+            Some("https://cdn.example.com/new-ann.png")
+        );
+        assert_eq!(
+            cards[1].avatar_url.as_deref(),
+            Some("https://cdn.example.com/100000000000000002.png")
+        );
     }
 
     #[tokio::test]
     async fn a_match_without_pictures_leaves_them_alone() {
         let (_dir, pool) = test_db().await;
         register_ten(&pool).await;
-        import_matches(&pool, matches(&[match_json("aaaa1111", "2026-12-13T03:00:00", "1")]), None).await.unwrap();
-        let without = match_json("bbbb2222", "2026-12-14T03:00:00", "1").replace("\"avatar_url\":", "\"other\":");
-        import_matches(&pool, matches(&[without]), None).await.unwrap();
+        import_matches(
+            &pool,
+            matches(&[match_json("aaaa1111", "2026-12-13T03:00:00", "1")]),
+            None,
+        )
+        .await
+        .unwrap();
+        let without = match_json("bbbb2222", "2026-12-14T03:00:00", "1")
+            .replace("\"avatar_url\":", "\"other\":");
+        import_matches(&pool, matches(&[without]), None)
+            .await
+            .unwrap();
         let cards = db::list_player_cards(&pool).await.unwrap();
         assert!(cards.iter().all(|c| c.avatar_url.is_some()));
     }

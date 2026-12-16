@@ -8,23 +8,179 @@
 use std::sync::OnceLock;
 
 pub const CHAMPIONS: &[&str] = &[
-    "Aatrox", "Ahri", "Akali", "Akshan", "Alistar", "Ambessa", "Amumu", "Anivia", "Annie", "Aphelios", "Ashe",
-    "Aurelion Sol", "Aurora", "Azir", "Bard", "Bel'Veth", "Blitzcrank", "Brand", "Braum", "Briar", "Caitlyn",
-    "Camille", "Cassiopeia", "Cho'Gath", "Corki", "Darius", "Diana", "Dr. Mundo", "Draven", "Ekko", "Elise",
-    "Evelynn", "Ezreal", "Fiddlesticks", "Fiora", "Fizz", "Galio", "Gangplank", "Garen", "Gnar", "Gragas",
-    "Graves", "Gwen", "Hecarim", "Heimerdinger", "Hwei", "Illaoi", "Irelia", "Ivern", "Janna", "Jarvan IV", "Jax",
-    "Jayce", "Jhin", "Jinx", "K'Sante", "Kai'Sa", "Kalista", "Karma", "Karthus", "Kassadin", "Katarina", "Kayle",
-    "Kayn", "Kennen", "Kha'Zix", "Kindred", "Kled", "Kog'Maw", "LeBlanc", "Lee Sin", "Leona", "Lillia", "Lissandra", "Locke",
-    "Lucian", "Lulu", "Lux", "Malphite", "Malzahar", "Maokai", "Master Yi", "Mel", "Milio", "Miss Fortune",
-    "Mordekaiser", "Morgana", "Naafiri", "Nami", "Nasus", "Nautilus", "Neeko", "Nidalee", "Nilah", "Nocturne",
-    "Nunu & Willump", "Olaf", "Orianna", "Ornn", "Pantheon", "Poppy", "Pyke", "Qiyana", "Quinn", "Rakan", "Rammus",
-    "Rek'Sai", "Rell", "Renata Glasc", "Renekton", "Rengar", "Riven", "Rumble", "Ryze", "Samira", "Sejuani",
-    "Senna", "Seraphine", "Sett", "Shaco", "Shen", "Shyvana", "Singed", "Sion", "Sivir", "Skarner", "Smolder",
-    "Sona", "Soraka", "Swain", "Sylas", "Syndra", "Tahm Kench", "Taliyah", "Talon", "Taric", "Teemo", "Thresh",
-    "Tristana", "Trundle", "Tryndamere", "Twisted Fate", "Twitch", "Udyr", "Urgot", "Varus", "Vayne", "Veigar",
-    "Vel'Koz", "Vex", "Vi", "Viego", "Viktor", "Vladimir", "Volibear", "Warwick", "Wukong", "Xayah", "Xerath",
-    "Xin Zhao", "Yasuo", "Yone", "Yorick", "Yunara", "Yuumi", "Zaahen", "Zac", "Zed", "Zeri", "Ziggs", "Zilean",
-    "Zoe", "Zyra",
+    "Aatrox",
+    "Ahri",
+    "Akali",
+    "Akshan",
+    "Alistar",
+    "Ambessa",
+    "Amumu",
+    "Anivia",
+    "Annie",
+    "Aphelios",
+    "Ashe",
+    "Aurelion Sol",
+    "Aurora",
+    "Azir",
+    "Bard",
+    "Bel'Veth",
+    "Blitzcrank",
+    "Brand",
+    "Braum",
+    "Briar",
+    "Caitlyn",
+    "Camille",
+    "Cassiopeia",
+    "Cho'Gath",
+    "Corki",
+    "Darius",
+    "Diana",
+    "Dr. Mundo",
+    "Draven",
+    "Ekko",
+    "Elise",
+    "Evelynn",
+    "Ezreal",
+    "Fiddlesticks",
+    "Fiora",
+    "Fizz",
+    "Galio",
+    "Gangplank",
+    "Garen",
+    "Gnar",
+    "Gragas",
+    "Graves",
+    "Gwen",
+    "Hecarim",
+    "Heimerdinger",
+    "Hwei",
+    "Illaoi",
+    "Irelia",
+    "Ivern",
+    "Janna",
+    "Jarvan IV",
+    "Jax",
+    "Jayce",
+    "Jhin",
+    "Jinx",
+    "K'Sante",
+    "Kai'Sa",
+    "Kalista",
+    "Karma",
+    "Karthus",
+    "Kassadin",
+    "Katarina",
+    "Kayle",
+    "Kayn",
+    "Kennen",
+    "Kha'Zix",
+    "Kindred",
+    "Kled",
+    "Kog'Maw",
+    "LeBlanc",
+    "Lee Sin",
+    "Leona",
+    "Lillia",
+    "Lissandra",
+    "Locke",
+    "Lucian",
+    "Lulu",
+    "Lux",
+    "Malphite",
+    "Malzahar",
+    "Maokai",
+    "Master Yi",
+    "Mel",
+    "Milio",
+    "Miss Fortune",
+    "Mordekaiser",
+    "Morgana",
+    "Naafiri",
+    "Nami",
+    "Nasus",
+    "Nautilus",
+    "Neeko",
+    "Nidalee",
+    "Nilah",
+    "Nocturne",
+    "Nunu & Willump",
+    "Olaf",
+    "Orianna",
+    "Ornn",
+    "Pantheon",
+    "Poppy",
+    "Pyke",
+    "Qiyana",
+    "Quinn",
+    "Rakan",
+    "Rammus",
+    "Rek'Sai",
+    "Rell",
+    "Renata Glasc",
+    "Renekton",
+    "Rengar",
+    "Riven",
+    "Rumble",
+    "Ryze",
+    "Samira",
+    "Sejuani",
+    "Senna",
+    "Seraphine",
+    "Sett",
+    "Shaco",
+    "Shen",
+    "Shyvana",
+    "Singed",
+    "Sion",
+    "Sivir",
+    "Skarner",
+    "Smolder",
+    "Sona",
+    "Soraka",
+    "Swain",
+    "Sylas",
+    "Syndra",
+    "Tahm Kench",
+    "Taliyah",
+    "Talon",
+    "Taric",
+    "Teemo",
+    "Thresh",
+    "Tristana",
+    "Trundle",
+    "Tryndamere",
+    "Twisted Fate",
+    "Twitch",
+    "Udyr",
+    "Urgot",
+    "Varus",
+    "Vayne",
+    "Veigar",
+    "Vel'Koz",
+    "Vex",
+    "Vi",
+    "Viego",
+    "Viktor",
+    "Vladimir",
+    "Volibear",
+    "Warwick",
+    "Wukong",
+    "Xayah",
+    "Xerath",
+    "Xin Zhao",
+    "Yasuo",
+    "Yone",
+    "Yorick",
+    "Yunara",
+    "Yuumi",
+    "Zaahen",
+    "Zac",
+    "Zed",
+    "Zeri",
+    "Ziggs",
+    "Zilean",
+    "Zoe",
+    "Zyra",
 ];
 
 /// Other names people use for the same champion.
@@ -43,7 +199,10 @@ const ALIASES: &[(&str, &str)] = &[
 
 /// Lowercase letters and digits only: "Kai'Sa" -> "kaisa", "Dr. Mundo" -> "drmundo".
 fn key(name: &str) -> String {
-    name.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
 }
 
 fn extras() -> &'static Vec<String> {
@@ -59,7 +218,10 @@ fn extras() -> &'static Vec<String> {
 }
 
 fn all_names() -> impl Iterator<Item = &'static str> + Clone {
-    CHAMPIONS.iter().copied().chain(extras().iter().map(String::as_str))
+    CHAMPIONS
+        .iter()
+        .copied()
+        .chain(extras().iter().map(String::as_str))
 }
 
 fn distance(a: &[char], b: &[char]) -> usize {
@@ -69,7 +231,9 @@ fn distance(a: &[char], b: &[char]) -> usize {
         row[0] = i;
         for j in 1..=b.len() {
             let above = row[j];
-            row[j] = (row[j] + 1).min(row[j - 1] + 1).min(diagonal + usize::from(a[i - 1] != b[j - 1]));
+            row[j] = (row[j] + 1)
+                .min(row[j - 1] + 1)
+                .min(diagonal + usize::from(a[i - 1] != b[j - 1]));
             diagonal = above;
         }
     }
@@ -81,7 +245,10 @@ pub fn normalize(input: &str) -> Result<String, String> {
     normalize_with(input, all_names())
 }
 
-fn normalize_with<'a>(input: &str, names: impl Iterator<Item = &'a str> + Clone) -> Result<String, String> {
+fn normalize_with<'a>(
+    input: &str,
+    names: impl Iterator<Item = &'a str> + Clone,
+) -> Result<String, String> {
     let typed = key(input);
     if typed.is_empty() {
         return Err("a champion name is empty".to_string());
@@ -95,14 +262,31 @@ fn normalize_with<'a>(input: &str, names: impl Iterator<Item = &'a str> + Clone)
     // nothing matched: suggest the closest names
     let typed_chars: Vec<char> = typed.chars().collect();
     let mut scored: Vec<(usize, &str)> = names
-        .map(|n| (distance(&typed_chars, &key(n).chars().collect::<Vec<_>>()), n))
+        .map(|n| {
+            (
+                distance(&typed_chars, &key(n).chars().collect::<Vec<_>>()),
+                n,
+            )
+        })
         .collect();
     scored.sort();
-    let close: Vec<&str> = scored.iter().filter(|(d, _)| *d <= 2.max(typed.len() / 3)).take(3).map(|(_, n)| *n).collect();
+    let close: Vec<&str> = scored
+        .iter()
+        .filter(|(d, _)| *d <= 2.max(typed.len() / 3))
+        .take(3)
+        .map(|(_, n)| *n)
+        .collect();
     Err(if close.is_empty() {
-        format!("\"{}\" is not a champion I know. Check the spelling (a brand new champion can be allowed with EXTRA_CHAMPIONS).", input.trim())
+        format!(
+            "\"{}\" is not a champion I know. Check the spelling (a brand new champion can be allowed with EXTRA_CHAMPIONS).",
+            input.trim()
+        )
     } else {
-        format!("\"{}\" is not a champion I know. Did you mean {}?", input.trim(), close.join(" or "))
+        format!(
+            "\"{}\" is not a champion I know. Did you mean {}?",
+            input.trim(),
+            close.join(" or ")
+        )
     })
 }
 
@@ -139,14 +323,22 @@ mod tests {
     #[test]
     fn a_typo_is_refused_with_a_suggestion() {
         let message = normalize("Ahrii").unwrap_err();
-        assert!(message.contains("Did you mean") && message.contains("Ahri"), "{}", message);
+        assert!(
+            message.contains("Did you mean") && message.contains("Ahri"),
+            "{}",
+            message
+        );
         let message = normalize("Kaisaa").unwrap_err();
         assert!(message.contains("Kai'Sa"), "{}", message);
     }
 
     #[test]
     fn nonsense_and_blank_names_are_refused() {
-        assert!(normalize("Unknown").unwrap_err().contains("not a champion I know"));
+        assert!(
+            normalize("Unknown")
+                .unwrap_err()
+                .contains("not a champion I know")
+        );
         assert!(normalize("").unwrap_err().contains("empty"));
         assert!(normalize(" '. ").unwrap_err().contains("empty"));
     }
@@ -162,14 +354,22 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for name in CHAMPIONS {
             assert_eq!(normalize(name).unwrap(), *name);
-            assert!(seen.insert(key(name)), "two champions look the same once cleaned up: {}", name);
+            assert!(
+                seen.insert(key(name)),
+                "two champions look the same once cleaned up: {}",
+                name
+            );
         }
     }
 
     #[test]
     fn no_alias_hides_a_real_champion() {
         for (alias, _) in ALIASES {
-            assert!(!CHAMPIONS.iter().any(|c| key(c) == *alias), "{} is already a champion", alias);
+            assert!(
+                !CHAMPIONS.iter().any(|c| key(c) == *alias),
+                "{} is already a champion",
+                alias
+            );
         }
     }
 }

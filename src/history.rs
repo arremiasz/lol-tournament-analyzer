@@ -101,7 +101,10 @@ pub fn build(games: &[HistGame]) -> History {
             }
             values.push(headline_score(wins, played));
         }
-        score.push(Series { player_id: *player_id, values });
+        score.push(Series {
+            player_id: *player_id,
+            values,
+        });
     }
 
     // ---- MMR from the bot's match records ----
@@ -128,13 +131,19 @@ pub fn build(games: &[HistGame]) -> History {
                 }
                 values.push(current as f64);
             }
-            mmr.push(Series { player_id: *player_id, values });
+            mmr.push(Series {
+                player_id: *player_id,
+                values,
+            });
             mmr_games.insert(*player_id, (seed, after));
         }
     }
 
     // ---- vs seed: the board's calculation, as it stood after each game ----
-    let name_of: HashMap<i64, &str> = players.iter().map(|(id, name)| (*id, name.as_str())).collect();
+    let name_of: HashMap<i64, &str> = players
+        .iter()
+        .map(|(id, name)| (*id, name.as_str()))
+        .collect();
     let mut vs_seed_values: HashMap<i64, Vec<f64>> =
         mmr_games.keys().map(|id| (*id, vec![0.0])).collect();
     for t in 0..total {
@@ -143,7 +152,11 @@ pub fn build(games: &[HistGame]) -> History {
             .map(|(player_id, (seed, after))| MmrHistory {
                 riot_id: name_of[player_id].to_string(),
                 seed: *seed,
-                after: after.iter().filter(|(g, _)| *g <= t).map(|(_, v)| *v).collect(),
+                after: after
+                    .iter()
+                    .filter(|(g, _)| *g <= t)
+                    .map(|(_, v)| *v)
+                    .collect(),
                 current: None,
             })
             .collect();
@@ -167,7 +180,9 @@ pub fn build(games: &[HistGame]) -> History {
     let mut perf_rows: Vec<PerfRow> = Vec::new();
     let mut perf_at: Vec<(usize, i64)> = Vec::new(); // (game index, player id) per perf row
     for (t, game) in games.iter().enumerate() {
-        let Some(duration) = game.duration_seconds else { continue };
+        let Some(duration) = game.duration_seconds else {
+            continue;
+        };
         for row in &game.rows {
             if let (Some(kills), Some(deaths), Some(assists), Some(gold)) =
                 (row.kills, row.deaths, row.assists, row.gold)
@@ -199,12 +214,26 @@ pub fn build(games: &[HistGame]) -> History {
                     count += 1.0;
                 }
             }
-            values.push(if count > 0.0 { sum / count } else { PERFORMANCE_START });
+            values.push(if count > 0.0 {
+                sum / count
+            } else {
+                PERFORMANCE_START
+            });
         }
-        performance.push(Series { player_id: *player_id, values });
+        performance.push(Series {
+            player_id: *player_id,
+            values,
+        });
     }
 
-    History { games: marks, players, score, mmr, vs_seed, performance }
+    History {
+        games: marks,
+        players,
+        score,
+        mmr,
+        vs_seed,
+        performance,
+    }
 }
 
 /// Every game with its ten rows, oldest first.
@@ -254,7 +283,12 @@ pub async fn load_games(pool: &SqlitePool) -> Result<Vec<HistGame>, sqlx::Error>
 mod tests {
     use super::*;
 
-    fn row(player_id: i64, team: &str, mmr: Option<(i64, i64)>, stats: Option<(i64, i64, i64, i64)>) -> HistRow {
+    fn row(
+        player_id: i64,
+        team: &str,
+        mmr: Option<(i64, i64)>,
+        stats: Option<(i64, i64, i64, i64)>,
+    ) -> HistRow {
         HistRow {
             player_id,
             riot_id: format!("P{}#NA1", player_id),
@@ -281,7 +315,11 @@ mod tests {
     }
 
     fn series(list: &[Series], player_id: i64) -> &Vec<f64> {
-        &list.iter().find(|s| s.player_id == player_id).unwrap().values
+        &list
+            .iter()
+            .find(|s| s.player_id == player_id)
+            .unwrap()
+            .values
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -291,8 +329,22 @@ mod tests {
     /// 1 and 2 play game 1 (1 wins); 1 and 3 play game 2 (3 wins); 2 sits out game 2.
     fn sample() -> Vec<HistGame> {
         vec![
-            game(1, "Blue", vec![row(1, "Blue", Some((1000, 1100)), None), row(2, "Red", Some((1000, 900)), None)]),
-            game(2, "Red", vec![row(1, "Blue", Some((1100, 1050)), None), row(3, "Red", Some((1200, 1260)), None)]),
+            game(
+                1,
+                "Blue",
+                vec![
+                    row(1, "Blue", Some((1000, 1100)), None),
+                    row(2, "Red", Some((1000, 900)), None),
+                ],
+            ),
+            game(
+                2,
+                "Red",
+                vec![
+                    row(1, "Blue", Some((1100, 1050)), None),
+                    row(3, "Red", Some((1200, 1260)), None),
+                ],
+            ),
         ]
     }
 
@@ -309,7 +361,10 @@ mod tests {
         for list in [&h.score, &h.mmr, &h.vs_seed, &h.performance] {
             assert!(list.iter().all(|s| s.values.len() == 3), "{:?}", list);
         }
-        assert_eq!(h.players.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(
+            h.players.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
     }
 
     #[test]
@@ -326,7 +381,10 @@ mod tests {
         let p1 = series(&h.score, 1);
         assert!(close(p1[0], headline_score(0, 0)));
         assert!(close(p1[1], headline_score(1, 1)));
-        assert!(close(p1[2], headline_score(1, 2)), "won game 1, lost game 2");
+        assert!(
+            close(p1[2], headline_score(1, 2)),
+            "won game 1, lost game 2"
+        );
     }
 
     #[test]
@@ -345,7 +403,11 @@ mod tests {
         assert!(close(p3[1], p3[0]) && close(p3[0], headline_score(0, 0)));
         assert!(close(p3[2], headline_score(1, 1)));
         let m3 = series(&h.mmr, 3);
-        assert_eq!((m3[0], m3[1], m3[2]), (1200.0, 1200.0, 1260.0), "flat at the seed until they play");
+        assert_eq!(
+            (m3[0], m3[1], m3[2]),
+            (1200.0, 1200.0, 1260.0),
+            "flat at the seed until they play"
+        );
     }
 
     #[test]
@@ -357,7 +419,14 @@ mod tests {
 
     #[test]
     fn players_without_mmr_records_have_no_mmr_or_vs_seed_series() {
-        let games = vec![game(1, "Blue", vec![row(1, "Blue", None, None), row(2, "Red", Some((1000, 950)), None)])];
+        let games = vec![game(
+            1,
+            "Blue",
+            vec![
+                row(1, "Blue", None, None),
+                row(2, "Red", Some((1000, 950)), None),
+            ],
+        )];
         let h = build(&games);
         assert!(h.mmr.iter().all(|s| s.player_id != 1));
         assert!(h.vs_seed.iter().all(|s| s.player_id != 1));
@@ -371,46 +440,84 @@ mod tests {
         assert_eq!(series(&h.vs_seed, 3)[1], 0.0, "has not played yet");
         // the final point equals the board computed from the full histories
         let board = boards::vs_seed(&[
-            MmrHistory { riot_id: "P1#NA1".into(), seed: 1000, after: vec![1100, 1050], current: None },
-            MmrHistory { riot_id: "P2#NA1".into(), seed: 1000, after: vec![900], current: None },
-            MmrHistory { riot_id: "P3#NA1".into(), seed: 1200, after: vec![1260], current: None },
+            MmrHistory {
+                riot_id: "P1#NA1".into(),
+                seed: 1000,
+                after: vec![1100, 1050],
+                current: None,
+            },
+            MmrHistory {
+                riot_id: "P2#NA1".into(),
+                seed: 1000,
+                after: vec![900],
+                current: None,
+            },
+            MmrHistory {
+                riot_id: "P3#NA1".into(),
+                seed: 1200,
+                after: vec![1260],
+                current: None,
+            },
         ]);
         for (id, name) in [(1, "P1#NA1"), (2, "P2#NA1"), (3, "P3#NA1")] {
             let expected = board.iter().find(|e| e.riot_id == name).unwrap().vs_seed;
-            assert!(close(*series(&h.vs_seed, id).last().unwrap(), expected), "player {}", id);
+            assert!(
+                close(*series(&h.vs_seed, id).last().unwrap(), expected),
+                "player {}",
+                id
+            );
         }
     }
 
     #[test]
     fn performance_starts_at_the_role_average_and_is_flat_without_stats() {
         let h = build(&sample());
-        assert!(series(&h.performance, 1).iter().all(|v| close(*v, PERFORMANCE_START)));
+        assert!(
+            series(&h.performance, 1)
+                .iter()
+                .all(|v| close(*v, PERFORMANCE_START))
+        );
     }
 
     #[test]
     fn performance_is_a_running_average_of_the_games_with_stats() {
         // game 1: player 1 clearly outplays player 2. game 2 has no stats.
         let games = vec![
-            game(1, "Blue", vec![
-                row(1, "Blue", None, Some((8, 1, 6, 15_000))),
-                row(2, "Red", None, Some((1, 7, 2, 8_000))),
-            ]),
-            game(2, "Red", vec![row(1, "Blue", None, None), row(2, "Red", None, None)]),
+            game(
+                1,
+                "Blue",
+                vec![
+                    row(1, "Blue", None, Some((8, 1, 6, 15_000))),
+                    row(2, "Red", None, Some((1, 7, 2, 8_000))),
+                ],
+            ),
+            game(
+                2,
+                "Red",
+                vec![row(1, "Blue", None, None), row(2, "Red", None, None)],
+            ),
         ];
         let h = build(&games);
         let p1 = series(&h.performance, 1);
         let p2 = series(&h.performance, 2);
         assert!(close(p1[0], PERFORMANCE_START));
         assert!(p1[1] > PERFORMANCE_START && p2[1] < PERFORMANCE_START);
-        assert!(close(p1[2], p1[1]), "a game without stats does not move the line");
+        assert!(
+            close(p1[2], p1[1]),
+            "a game without stats does not move the line"
+        );
     }
 
     #[test]
     fn performance_ignores_games_without_a_duration() {
-        let mut g = game(1, "Blue", vec![
-            row(1, "Blue", None, Some((8, 1, 6, 15_000))),
-            row(2, "Red", None, Some((1, 7, 2, 8_000))),
-        ]);
+        let mut g = game(
+            1,
+            "Blue",
+            vec![
+                row(1, "Blue", None, Some((8, 1, 6, 15_000))),
+                row(2, "Red", None, Some((1, 7, 2, 8_000))),
+            ],
+        );
         g.duration_seconds = None;
         let h = build(&[g]);
         assert!(close(series(&h.performance, 1)[1], PERFORMANCE_START));

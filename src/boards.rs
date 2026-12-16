@@ -164,7 +164,11 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
                 roles: {
                     let mut roles: Vec<(String, i64)> = a.roles.into_iter().collect();
                     roles.sort_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(&y.0)));
-                    roles.into_iter().map(|(r, _)| r).collect::<Vec<_>>().join(", ")
+                    roles
+                        .into_iter()
+                        .map(|(r, _)| r)
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 },
             }
         })
@@ -493,8 +497,28 @@ mod tests {
     fn the_score_is_the_mean_of_the_three_parts_against_the_role_average() {
         // two supports in one game: the one with the better numbers beats the role average on every part
         let rows = vec![
-            PerfRow { riot_id: "Hi".into(), game_id: 1, team: "Blue".into(), role: "Support".into(), kills: 1, deaths: 1, assists: 15, gold: 9_000, duration_seconds: 1800 },
-            PerfRow { riot_id: "Lo".into(), game_id: 1, team: "Red".into(), role: "Support".into(), kills: 0, deaths: 8, assists: 4, gold: 6_000, duration_seconds: 1800 },
+            PerfRow {
+                riot_id: "Hi".into(),
+                game_id: 1,
+                team: "Blue".into(),
+                role: "Support".into(),
+                kills: 1,
+                deaths: 1,
+                assists: 15,
+                gold: 9_000,
+                duration_seconds: 1800,
+            },
+            PerfRow {
+                riot_id: "Lo".into(),
+                game_id: 1,
+                team: "Red".into(),
+                role: "Support".into(),
+                kills: 0,
+                deaths: 8,
+                assists: 4,
+                gold: 6_000,
+                duration_seconds: 1800,
+            },
         ];
         let entries = performance(&rows);
         for e in &entries {
@@ -508,7 +532,17 @@ mod tests {
 
     #[test]
     fn a_player_who_swaps_roles_lists_the_most_played_first() {
-        let mk = |game: i64, role: &str| PerfRow { riot_id: "Ann".into(), game_id: game, team: "Blue".into(), role: role.into(), kills: 3, deaths: 2, assists: 4, gold: 8_000, duration_seconds: 1800 };
+        let mk = |game: i64, role: &str| PerfRow {
+            riot_id: "Ann".into(),
+            game_id: game,
+            team: "Blue".into(),
+            role: role.into(),
+            kills: 3,
+            deaths: 2,
+            assists: 4,
+            gold: 8_000,
+            duration_seconds: 1800,
+        };
         let rows = vec![mk(1, "Mid"), mk(2, "Support"), mk(3, "Support")];
         assert_eq!(performance(&rows)[0].roles, "Support, Mid");
     }
@@ -633,7 +667,10 @@ mod tests {
         let scores = super::game_scores(&rows);
         assert_eq!(scores.len(), 4);
         assert!(scores[0] > scores[1], "Ann beat Bob in game 1");
-        let ann = performance(&rows).into_iter().find(|e| e.riot_id == "Ann").unwrap();
+        let ann = performance(&rows)
+            .into_iter()
+            .find(|e| e.riot_id == "Ann")
+            .unwrap();
         assert!(close(ann.score, (scores[0] + scores[2]) / 2.0));
     }
 }

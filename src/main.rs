@@ -1,7 +1,7 @@
-mod boards;
-mod champions;
 mod autosync;
+mod boards;
 mod bot;
+mod champions;
 mod config;
 mod db;
 mod game;
@@ -13,8 +13,8 @@ mod register;
 mod score;
 mod stats;
 mod sync;
-mod vision;
 mod twitch;
+mod vision;
 mod web;
 
 use db::SaveError;
@@ -134,7 +134,10 @@ async fn handle_bot_matches() {
         Ok(matches) => {
             for game in matches {
                 match game.winning_team() {
-                    Ok(team) => println!("{} {} {:?} season={:?}", game.game_id, game.time, team, game.season_number),
+                    Ok(team) => println!(
+                        "{} {} {:?} season={:?}",
+                        game.game_id, game.time, team, game.season_number
+                    ),
                     Err(error) => println!(
                         "{} {} - Error determining winning team: {}",
                         game.game_id, game.time, error
@@ -222,7 +225,11 @@ async fn handle_serve(pool: SqlitePool, config: config::Config) {
         since: config.since,
         boards_cache: tokio::sync::Mutex::new(None),
         twitch: match (&config.twitch_client_id, &config.twitch_client_secret) {
-            (Some(id), Some(secret)) => Some(twitch::TwitchClient::new(id.clone(), secret.clone(), config.twitch_channel.clone())),
+            (Some(id), Some(secret)) => Some(twitch::TwitchClient::new(
+                id.clone(),
+                secret.clone(),
+                config.twitch_channel.clone(),
+            )),
             _ => None,
         },
     });
@@ -236,7 +243,10 @@ async fn handle_serve(pool: SqlitePool, config: config::Config) {
     };
     println!("Listening on http://{}", config.bind_addr);
     if config.auto_import_minutes > 0 && state.bot.is_some() {
-        println!("Checking the bot for new games every {} minute(s).", config.auto_import_minutes);
+        println!(
+            "Checking the bot for new games every {} minute(s).",
+            config.auto_import_minutes
+        );
         tokio::spawn(autosync::run(
             state.clone(),
             std::time::Duration::from_secs(config.auto_import_minutes * 60),
