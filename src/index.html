@@ -495,20 +495,23 @@ async function route() {
 window.addEventListener("hashchange", route);
 
 // ---------- the boards: one definition used by the home cards and the full pages ----------
+// the season score is shown times 10 (48.9 is shown as 489.0); sorting and ranking are unchanged
+const SCORE_SCALE = 10;
+const seasonScore = v => (v * SCORE_SCALE).toFixed(1);
 const BOARDS = {
   standings: {
     title: "Standings", hash: "standings",
     about: "Win rate, nudged by games played, so a lucky 2–0 cannot beat a steady season. Players need 5 games to be ranked.",
     rows: d => [...d.standings.ranked.map(p => Object.assign({ eligible: true }, p)), ...d.standings.provisional.map(p => Object.assign({ eligible: false }, p))],
     empty: "No games played yet.",
-    mini: p => (p.eligible ? p.score.toFixed(1) : p.score.toFixed(1) + " *"),
+    mini: p => (p.eligible ? seasonScore(p.score) : seasonScore(p.score) + " *"),
     columns: [
       { label: "#", num: true, asc: true, get: p => p.rank, show: p => rankText(p) },
       { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
       { label: "Record", num: true, get: p => p.wins - p.losses, show: p => p.wins + "–" + p.losses },
       { label: "Games", num: true, get: p => p.games },
       { label: "Win %", num: true, get: p => p.games ? p.wins / p.games : null, show: p => p.games ? Math.round(100 * p.wins / p.games) + "%" : null },
-      { label: "Score", num: true, get: p => p.score, show: p => p.score.toFixed(1) },
+      { label: "Score", num: true, get: p => p.score, show: p => seasonScore(p.score) },
       { label: "Status", asc: true, get: p => p.eligible ? "Ranked" : "Provisional", show: p => el("span", { class: "badge" + (p.eligible ? " done" : ""), text: p.eligible ? "Ranked" : "Provisional" }) },
     ],
     initial: { col: 5, desc: true },
@@ -589,7 +592,7 @@ async function renderBoard(kind) {
 
 // ---------- the big graph ----------
 const METRICS = {
-  score:       { tab: "Season score", fmt: v => v.toFixed(1), hint: "Standings score after each game" },
+  score:       { tab: "Season score", fmt: v => v.toFixed(1), scale: SCORE_SCALE, hint: "Standings score (×10) after each game" },
   mmr:         { tab: "MMR", fmt: v => String(Math.round(v)), hint: "Bot MMR after each game" },
   vs_seed:     { tab: "Vs seed", fmt: v => signed(v, 0), hint: "MMR gained compared with the group average" },
   performance: { tab: "Performance", fmt: v => v.toFixed(1), hint: "Running average of game scores, 100 = role average" },
@@ -624,6 +627,9 @@ function smoothPath(p) {
 }
 
 function buildGraph(H) {
+  // metrics shown on another scale (the season score) are scaled here, on a copy
+  H = Object.assign({}, H, { metrics: Object.fromEntries(Object.entries(H.metrics).map(([k, list]) =>
+    [k, METRICS[k] && METRICS[k].scale ? list.map(x => Object.assign({}, x, { values: x.values.map(v => v * METRICS[k].scale) })) : list])) });
   const ui = { metric: "score", mode: "value", pinned: new Set(), hover: null };
   const root = el("div");
   const tabs = el("div", { class: "seg", role: "tablist" });
@@ -901,7 +907,7 @@ async function renderHome() {
   const tiles = el("div", { class: "tiles" },
     tile("Games played", games.length, withStats + " with stats", "#games"),
     tile("Players", history.players.length, null, "#standings"),
-    tile("Standings leader", lead ? who(lead.riot_id) : "—", lead ? lead.score.toFixed(1) + " pts · " + lead.wins + "–" + lead.losses : "Needs 5 games", "#standings"),
+    tile("Standings leader", lead ? who(lead.riot_id) : "—", lead ? seasonScore(lead.score) + " pts · " + lead.wins + "–" + lead.losses : "Needs 5 games", "#standings"),
     tile("Top performer", topPerf ? who(topPerf.riot_id) : "—", topPerf ? topPerf.score.toFixed(1) + " (100 = average)" : "No stats yet", "#performance"),
     tile("MVP leader", topMvp && topMvp.votes > 0 ? who(topMvp.riot_id) : "—", topMvp && topMvp.votes > 0 ? topMvp.votes + " votes" : "No votes yet", "#mvp"),
     tile("Best vs seed", topSeed ? who(topSeed.riot_id) : "—", topSeed ? signed(topSeed.vs_seed) + " vs group" : "No MMR data yet", "#vsseed"));
