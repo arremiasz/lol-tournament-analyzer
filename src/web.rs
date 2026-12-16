@@ -8,6 +8,7 @@ use crate::champions;
 use crate::db::{self, RosterEntry};
 use crate::game::Team;
 use crate::history;
+use crate::ranks::{competition_ranks, same};
 use crate::score;
 use crate::stats::{GameStats, StatsError, StatsRow, TeamTotals, check_stats};
 use crate::sync;
@@ -253,19 +254,22 @@ async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
-fn standing_json(s: &score::Standing) -> Value {
+fn standing_json(s: &score::Standing, rank: Option<(usize, bool)>) -> Value {
     json!({
         "riot_id": s.riot_id, "games": s.games, "wins": s.wins,
         "losses": s.games - s.wins, "score": s.score,
+        "rank": rank.map(|r| r.0), "tied": rank.map(|r| r.1).unwrap_or(false),
     })
 }
 
 async fn standings(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
     let stats = db::player_stats(&state.pool).await?;
     let standings = score::standings(&stats);
+    // players with the same score and the same number of games are level and share a rank
+    let ranks = competition_ranks(&standings.ranked, |a, b| same(a.score, b.score) && a.games == b.games);
     Ok(Json(json!({
-        "ranked": standings.ranked.iter().map(standing_json).collect::<Vec<_>>(),
-        "provisional": standings.provisional.iter().map(standing_json).collect::<Vec<_>>(),
+        "ranked": standings.ranked.iter().zip(ranks).map(|(s, r)| standing_json(s, Some(r))).collect::<Vec<_>>(),
+        "provisional": standings.provisional.iter().map(|s| standing_json(s, None)).collect::<Vec<_>>(),
     })))
 }
 
@@ -310,18 +314,21 @@ async fn roster(
     }
 }
 
-fn performance_json(e: &boards::PerformanceEntry) -> Value {
+fn performance_json(e: &boards::PerformanceEntry, rank: (usize, bool)) -> Value {
     json!({
         "riot_id": e.riot_id, "games": e.games, "kda": e.kda,
         "kill_participation": e.kill_participation,
         "gold_per_minute": e.gold_per_minute, "score": e.score,
+        "kda_vs_role": e.kda_vs_role, "kp_vs_role": e.kp_vs_role, "gold_vs_role": e.gold_vs_role,
+        "roles": e.roles, "rank": rank.0, "tied": rank.1,
     })
 }
 
-fn vs_seed_json(e: &boards::VsSeedEntry) -> Value {
+fn vs_seed_json(e: &boards::VsSeedEntry, rank: (usize, bool)) -> Value {
     json!({
         "riot_id": e.riot_id, "games": e.games, "seed": e.seed, "current": e.current,
         "gain": e.gain, "expected_gain": e.expected_gain, "vs_seed": e.vs_seed,
+        "rank": rank.0, "tied": rank.1,
     })
 }
 
@@ -370,11 +377,16 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
         notes.push("The bot is not configured, so the MVP board is empty and vs seed uses match records only.".to_string());
     }
 
+    let mvp = boards::mvp_board(&votes);
+    let seed_board = boards::vs_seed(&histories);
+    let perf_ranks = competition_ranks(&performance, |a, b| same(a.score, b.score) && a.games == b.games);
+    let mvp_ranks = competition_ranks(&mvp, |a, b| a.votes == b.votes);
+    let seed_ranks = competition_ranks(&seed_board, |a, b| same(a.vs_seed, b.vs_seed) && a.games == b.games);
     let value = json!({
-        "performance": performance.iter().map(performance_json).collect::<Vec<_>>(),
-        "mvp": boards::mvp_board(&votes).iter()
-            .map(|e| json!({"riot_id": e.riot_id, "votes": e.votes})).collect::<Vec<_>>(),
-        "vs_seed": boards::vs_seed(&histories).iter().map(vs_seed_json).collect::<Vec<_>>(),
+        "performance": performance.iter().zip(perf_ranks).map(|(e, r)| performance_json(e, r)).collect::<Vec<_>>(),
+        "mvp": mvp.iter().zip(mvp_ranks)
+            .map(|(e, r)| json!({"riot_id": e.riot_id, "votes": e.votes, "rank": r.0, "tied": r.1})).collect::<Vec<_>>(),
+        "vs_seed": seed_board.iter().zip(seed_ranks).map(|(e, r)| vs_seed_json(e, r)).collect::<Vec<_>>(),
         "notes": notes,
     });
     *state.boards_cache.lock().await = Some((Instant::now(), value.clone()));
@@ -898,6 +910,22 @@ mod tests {
             first["wins"].as_i64().unwrap() + first["losses"].as_i64().unwrap(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn boards_carry_ranks_and_the_role_breakdown() {
+        let (_d, state, _) = setup().await;
+        let (status, body) = call(&state, get_req("/api/boards")).await;
+        assert_eq!(status, StatusCode::OK);
+        for row in body["vs_seed"].as_array().unwrap() {
+            assert!(row["rank"].as_u64().unwrap() >= 1);
+            assert!(row["tied"].is_boolean());
+        }
+        for row in body["performance"].as_array().unwrap() {
+            assert!(row["rank"].is_u64());
+            assert!(row["kda_vs_role"].is_f64() && row["kp_vs_role"].is_f64() && row["gold_vs_role"].is_f64());
+            assert!(row["roles"].is_string());
+        }
     }
 
     const PNG_HEAD: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 1, 2, 3];

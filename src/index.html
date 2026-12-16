@@ -491,12 +491,11 @@ const BOARDS = {
   standings: {
     title: "Standings", hash: "standings",
     about: "Win rate, nudged by games played, so a lucky 2–0 cannot beat a steady season. Players need 5 games to be ranked.",
-    rows: d => [...d.standings.ranked.map(p => Object.assign({ eligible: true }, p)), ...d.standings.provisional.map(p => Object.assign({ eligible: false }, p))]
-      .map((p, i) => Object.assign(p, { rank: p.eligible ? i + 1 : null })),
+    rows: d => [...d.standings.ranked.map(p => Object.assign({ eligible: true }, p)), ...d.standings.provisional.map(p => Object.assign({ eligible: false }, p))],
     empty: "No games played yet.",
     mini: p => (p.eligible ? p.score.toFixed(1) : p.score.toFixed(1) + " *"),
     columns: [
-      { label: "#", num: true, asc: true, get: p => p.rank },
+      { label: "#", num: true, asc: true, get: p => p.rank, show: p => rankText(p) },
       { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
       { label: "Record", num: true, get: p => p.wins - p.losses, show: p => p.wins + "–" + p.losses },
       { label: "Games", num: true, get: p => p.games },
@@ -508,20 +507,24 @@ const BOARDS = {
   },
   performance: {
     title: "Performance", hash: "performance",
-    about: "KDA, kill participation and gold per minute compared with the average player in the same role. 100 is the role average. Only games with entered stats count.",
+    about: "Each game, KDA, kill participation and gold per minute are divided by the average of everyone who played the same role, then the three are averaged. 100 is the role average. The score is the mean of the three \"vs role\" columns, so raw numbers from different roles are not directly comparable, and KDA is capped at 50 per game (deaths count as at least 1). With few games the role average is just a couple of lane opponents, so early scores swing a lot.",
     rows: d => d.boards.performance,
     empty: "No games with stats yet.",
     mini: p => p.score.toFixed(1),
     columns: [
-      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "#", num: true, asc: true, get: p => p.rank, show: p => rankText(p) },
       { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
       { label: "Games", num: true, get: p => p.games },
+      { label: "Role", asc: true, get: p => p.roles },
       { label: "Score", num: true, get: p => p.score, show: p => p.score.toFixed(1) },
+      { label: "KDA vs role", num: true, get: p => p.kda_vs_role, show: p => Math.round(p.kda_vs_role) + "%" },
+      { label: "KP vs role", num: true, get: p => p.kp_vs_role, show: p => Math.round(p.kp_vs_role) + "%" },
+      { label: "Gold vs role", num: true, get: p => p.gold_vs_role, show: p => Math.round(p.gold_vs_role) + "%" },
       { label: "KDA", num: true, get: p => p.kda, show: p => p.kda.toFixed(2) },
       { label: "Kill part.", num: true, get: p => p.kill_participation, show: p => Math.round(p.kill_participation * 100) + "%" },
       { label: "Gold/min", num: true, get: p => p.gold_per_minute, show: p => Math.round(p.gold_per_minute) },
     ],
-    initial: { col: 3, desc: true },
+    initial: { col: 4, desc: true },
   },
   mvp: {
     title: "MVP votes", hash: "mvp",
@@ -530,7 +533,7 @@ const BOARDS = {
     empty: "No MVP votes yet.",
     mini: p => p.votes + (p.votes === 1 ? " vote" : " votes"),
     columns: [
-      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "#", num: true, asc: true, get: p => p.rank, show: p => rankText(p) },
       { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
       { label: "Votes", num: true, get: p => p.votes },
     ],
@@ -544,7 +547,7 @@ const BOARDS = {
     mini: p => signed(p.vs_seed),
     miniCls: p => p.vs_seed >= 0 ? "pos" : "neg",
     columns: [
-      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "#", num: true, asc: true, get: p => p.rank, show: p => rankText(p) },
       { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
       { label: "Games", num: true, get: p => p.games },
       { label: "Start MMR", num: true, get: p => p.seed },
@@ -556,10 +559,11 @@ const BOARDS = {
     initial: { col: 7, desc: true },
   },
 };
+// players who are level share a rank, shown as T-2, so nobody looks ahead by the alphabet
+function rankText(p) { return p.rank === null || p.rank === undefined ? "–" : (p.tied ? "T-" : "") + p.rank; }
 function boardRows(def, data) {
   const rows = def.rows(data);
-  rows.forEach((r, i) => { if (r._rank === undefined) r._rank = i + 1; });   // the server sends them best first
-  return rows;
+  return rows;   // the server sends them best first, with shared ranks for ties
 }
 async function loadBoardData() {
   const [standings, boards] = await Promise.all([api("/api/standings"), api("/api/boards")]);
@@ -826,7 +830,7 @@ function miniBoard(def, data) {
   return el("div", { class: "card" },
     el("div", { class: "cardhead" }, el("h3", { text: def.title }), el("a", { href: "#" + def.hash }, "View all →")),
     rows.length ? el("ul", { class: "mini" }, rows.map((p, i) => el("li", {},
-      el("span", { class: "rk", text: p.rank !== undefined && p.rank !== null ? p.rank : (p.eligible === false ? "–" : i + 1) }), who(p.riot_id),
+      el("span", { class: "rk", text: rankText(p) }), who(p.riot_id),
       el("span", { class: "val " + (def.miniCls ? def.miniCls(p) : ""), text: def.mini(p) })))) : el("p", { class: "muted", text: def.empty }));
 }
 async function renderHome() {

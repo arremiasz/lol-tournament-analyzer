@@ -7,8 +7,9 @@ use sqlx::Row;
 use sqlx::sqlite::SqlitePool;
 use std::collections::HashMap;
 
-/// One player's KDA in one game is capped here so a single huge game does not dominate.
-pub const KDA_CAP: f64 = 10.0;
+/// One player's KDA in one game is capped here. High on purpose: real games reach 12, 15 and 30,
+/// and a low cap made different big games look identical. It only stops an absurd outlier.
+pub const KDA_CAP: f64 = 50.0;
 
 // ---------- performance ----------
 
@@ -35,6 +36,12 @@ pub struct PerformanceEntry {
     pub gold_per_minute: f64,
     /// 100 means the role average. Equal weight for KDA, kill participation and gold per minute.
     pub score: f64,
+    /// Each part against the role average, as a percentage (100 = average); the score is their mean.
+    pub kda_vs_role: f64,
+    pub kp_vs_role: f64,
+    pub gold_vs_role: f64,
+    /// The roles played, most games first, e.g. "Support, Mid".
+    pub roles: String,
 }
 
 struct Metrics {
@@ -59,8 +66,15 @@ fn ratio(value: f64, average: f64) -> f64 {
     if average > 0.0 { value / average } else { 1.0 }
 }
 
+/// One row's metrics, each part against the role average (1.0 = average), and the game score.
+struct Scored {
+    m: Metrics,
+    rel: [f64; 3],
+    score: f64,
+}
+
 /// Each row's metrics and its score for that one game (100 = the role average), in the input order.
-fn scored(rows: &[PerfRow]) -> Vec<(Metrics, f64)> {
+fn scored(rows: &[PerfRow]) -> Vec<Scored> {
     // team kills per (game, team)
     let mut team_kills: HashMap<(i64, &str), i64> = HashMap::new();
     for row in rows {
@@ -88,16 +102,16 @@ fn scored(rows: &[PerfRow]) -> Vec<(Metrics, f64)> {
         .zip(all)
         .map(|(row, m)| {
             let (k, p, g, n) = sums[row.role.as_str()];
-            let game_score =
-                100.0 * (ratio(m.kda, k / n) + ratio(m.kp, p / n) + ratio(m.gpm, g / n)) / 3.0;
-            (m, game_score)
+            let rel = [ratio(m.kda, k / n), ratio(m.kp, p / n), ratio(m.gpm, g / n)];
+            let score = 100.0 * (rel[0] + rel[1] + rel[2]) / 3.0;
+            Scored { m, rel, score }
         })
         .collect()
 }
 
 /// The score of each row for its one game, in the input order. Used for the history graph.
 pub fn game_scores(rows: &[PerfRow]) -> Vec<f64> {
-    scored(rows).into_iter().map(|(_, score)| score).collect()
+    scored(rows).into_iter().map(|s| s.score).collect()
 }
 
 pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
@@ -107,16 +121,25 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
         kp: f64,
         gpm: f64,
         score: f64,
+        rel: [f64; 3],
+        roles: HashMap<String, i64>,
     }
     let mut per_player: HashMap<&str, Acc> = HashMap::new();
-    for (row, (m, game_score)) in rows.iter().zip(scored(rows)) {
+    for (row, sc) in rows.iter().zip(scored(rows)) {
+        let (m, game_score) = (sc.m, sc.score);
         let acc = per_player.entry(row.riot_id.as_str()).or_insert(Acc {
             games: 0,
             kda: 0.0,
             kp: 0.0,
             gpm: 0.0,
             score: 0.0,
+            rel: [0.0; 3],
+            roles: HashMap::new(),
         });
+        for k in 0..3 {
+            acc.rel[k] += sc.rel[k];
+        }
+        *acc.roles.entry(row.role.clone()).or_default() += 1;
         acc.games += 1;
         acc.kda += m.kda;
         acc.kp += m.kp;
@@ -135,6 +158,14 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
                 kill_participation: a.kp / n,
                 gold_per_minute: a.gpm / n,
                 score: a.score / n,
+                kda_vs_role: 100.0 * a.rel[0] / n,
+                kp_vs_role: 100.0 * a.rel[1] / n,
+                gold_vs_role: 100.0 * a.rel[2] / n,
+                roles: {
+                    let mut roles: Vec<(String, i64)> = a.roles.into_iter().collect();
+                    roles.sort_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(&y.0)));
+                    roles.into_iter().map(|(r, _)| r).collect::<Vec<_>>().join(", ")
+                },
             }
         })
         .collect();
@@ -400,7 +431,7 @@ mod tests {
     #[test]
     fn kda_is_capped() {
         let rows = vec![
-            row("Ann", 1, "Blue", "Mid", 20, 0, 20, 10_000),
+            row("Ann", 1, "Blue", "Mid", 60, 0, 40, 10_000),
             row("Bob", 1, "Red", "Mid", 0, 20, 0, 8_000),
         ];
         let ann = performance(&rows)
@@ -409,7 +440,7 @@ mod tests {
             .unwrap();
         assert!(
             close(ann.kda, KDA_CAP),
-            "40 would be uncapped, got {}",
+            "100 would be uncapped, got {}",
             ann.kda
         );
     }
@@ -456,6 +487,30 @@ mod tests {
             .unwrap();
         assert_eq!(ann.games, 2);
         assert!(close(ann.kda, (2.0 + 6.0) / 2.0));
+    }
+
+    #[test]
+    fn the_score_is_the_mean_of_the_three_parts_against_the_role_average() {
+        // two supports in one game: the one with the better numbers beats the role average on every part
+        let rows = vec![
+            PerfRow { riot_id: "Hi".into(), game_id: 1, team: "Blue".into(), role: "Support".into(), kills: 1, deaths: 1, assists: 15, gold: 9_000, duration_seconds: 1800 },
+            PerfRow { riot_id: "Lo".into(), game_id: 1, team: "Red".into(), role: "Support".into(), kills: 0, deaths: 8, assists: 4, gold: 6_000, duration_seconds: 1800 },
+        ];
+        let entries = performance(&rows);
+        for e in &entries {
+            let mean = (e.kda_vs_role + e.kp_vs_role + e.gold_vs_role) / 3.0;
+            assert!((mean - e.score).abs() < 1e-9, "{} should add up", e.riot_id);
+            assert_eq!(e.roles, "Support");
+        }
+        let hi = entries.iter().find(|e| e.riot_id == "Hi").unwrap();
+        assert!(hi.kda_vs_role > 100.0 && hi.kp_vs_role > 100.0 && hi.gold_vs_role > 100.0);
+    }
+
+    #[test]
+    fn a_player_who_swaps_roles_lists_the_most_played_first() {
+        let mk = |game: i64, role: &str| PerfRow { riot_id: "Ann".into(), game_id: game, team: "Blue".into(), role: role.into(), kills: 3, deaths: 2, assists: 4, gold: 8_000, duration_seconds: 1800 };
+        let rows = vec![mk(1, "Mid"), mk(2, "Support"), mk(3, "Support")];
+        assert_eq!(performance(&rows)[0].roles, "Support, Mid");
     }
 
     #[test]
