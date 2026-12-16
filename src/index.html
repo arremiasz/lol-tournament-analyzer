@@ -171,7 +171,9 @@ a.tile:hover { transform: translateY(-3px); border-color: var(--accent); }
 .seg button:hover:not(:disabled) { color: var(--text); transform: none; filter: none; }
 .seg button.on { color: var(--text); box-shadow: inset 0 -3px var(--accent); background: linear-gradient(0deg, rgba(238,43,47,.14), transparent); }
 .graphhost { position: relative; touch-action: pan-y; }
-.graphhost svg { display: block; width: 100%; }
+.graphhost svg { display: block; width: 100%; user-select: none; -webkit-user-select: none; }
+.graphhost svg * { pointer-events: none; }
+.graphhost svg rect.hit { pointer-events: all; }   /* only this catches the mouse, so lines and heads redrawn on top cannot steal it */
 .tip { position: absolute; pointer-events: none; background: #05080b; border: 1px solid var(--accent); padding: 10px 12px;
   min-width: 210px; max-width: 280px; box-shadow: 0 10px 30px rgba(0,0,0,.6); z-index: 5; font-size: 13px; }
 .tip .t { color: var(--muted); font: 500 10px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 7px; }
@@ -704,7 +706,7 @@ function buildGraph(H) {
     hoverBits = { paths, heads, cross, dot, list, order };
     parts = { x, yAt, T, M, W, Ht, ranks, metric, N };
 
-    const hit = svg("rect", { x: M.l, y: 0, width: pw, height: Ht, fill: "transparent" });
+    const hit = svg("rect", { class: "hit", x: 0, y: 0, width: W, height: Ht, fill: "transparent" });   // covers the whole chart, heads included
     const move = e => {
       const r = root2.getBoundingClientRect();
       const px = (e.clientX - r.left) * (W / r.width), py = (e.clientY - r.top) * (Ht / r.height);
