@@ -113,6 +113,8 @@ td.n, th.n { text-align: right; font: 500 13px var(--mono); }
 th.n { font: 700 13px var(--display); }
 .tablewrap { overflow-x: auto; }
 .muted { color: var(--muted); }
+.help { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 12px; border: 1px solid var(--muted); border-radius: 50%; font: 500 12px var(--mono); color: var(--muted); cursor: help; vertical-align: middle; }
+.help:hover, .help:focus { color: var(--text); border-color: currentColor; outline: none; }
 .badge { display: inline-block; font: 500 10px/1 var(--mono); letter-spacing: .8px; text-transform: uppercase; padding: 4px 8px; border: 1px solid var(--line2); color: var(--muted); }
 .badge.done { color: var(--good); border-color: var(--good); }
 .msg { padding: 9px 12px; margin: 8px 0; border-left: 3px solid; }
@@ -507,7 +509,8 @@ const BOARDS = {
   },
   performance: {
     title: "Performance", hash: "performance",
-    about: "Each game, KDA, kill participation and gold per minute are divided by the average of everyone who played the same role, then the three are averaged. 100 is the role average. The score is the mean of the three \"vs role\" columns, so raw numbers from different roles are not directly comparable, and KDA is capped at 50 per game (deaths count as at least 1). With few games the role average is just a couple of lane opponents, so early scores swing a lot.",
+    about: "How you played compared with others in your role. 100 is average. Based on KDA, kill participation and gold per minute.",
+    more: "Each game is compared with the average of everyone in the same role, then the three parts are averaged. KDA counts deaths as at least 1 and is capped at 50 per game. With only a few games, a role average is just a couple of lane opponents, so early scores can swing a lot.",
     rows: d => d.boards.performance,
     empty: "No games with stats yet.",
     mini: p => p.score.toFixed(1),
@@ -541,7 +544,7 @@ const BOARDS = {
   },
   vs_seed: {
     title: "Vs seed", hash: "vsseed",
-    about: "MMR change compared with what the whole group gained after the same number of games, so it is fair to players who started high or low.",
+    about: "MMR change compared with what the whole group gained after the same number of games.",
     rows: d => d.boards.vs_seed,
     empty: "No imported games yet.",
     mini: p => signed(p.vs_seed),
@@ -573,7 +576,7 @@ async function renderBoard(kind) {
   const def = BOARDS[kind];
   const [data] = await Promise.all([loadBoardData(), loadPlayers()]);
   const rows = boardRows(def, data);
-  put(view, el("h2", { text: def.title }), el("p", { class: "muted", text: def.about }),
+  put(view, el("h2", {}, def.title, def.more ? el("span", { class: "help", tabindex: "0", title: def.more, "aria-label": def.more, text: "?" }) : null), el("p", { class: "muted", text: def.about }),
     kind !== "standings" && data.boards.notes.length ? el("div", {}, data.boards.notes.map(n => msg("warn", n))) : null,
     rows.length ? el("div", { class: "card" }, sortableTable(def.columns, rows, def.initial)) : msg("info", def.empty));
 }
