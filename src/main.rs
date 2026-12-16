@@ -132,7 +132,7 @@ async fn handle_bot_matches() {
         Ok(matches) => {
             for game in matches {
                 match game.winning_team() {
-                    Ok(team) => println!("{} {} {:?}", game.game_id, game.time, team),
+                    Ok(team) => println!("{} {} {:?} season={:?}", game.game_id, game.time, team, game.season_number),
                     Err(error) => println!(
                         "{} {} - Error determining winning team: {}",
                         game.game_id, game.time, error

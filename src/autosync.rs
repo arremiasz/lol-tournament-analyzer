@@ -27,8 +27,9 @@ pub fn wait_after(every: Duration, failures: u32) -> Duration {
 pub async fn run(state: Shared, every: Duration) {
     let mut failures = 0u32;
     let mut last_skips: Vec<String> = Vec::new();
+    let mut last_other = 0usize;
     loop {
-        match poll_once(&state, &mut last_skips).await {
+        match poll_once(&state, &mut last_skips, &mut last_other).await {
             Ok(()) => failures = 0,
             Err(message) => {
                 failures += 1;
@@ -39,7 +40,7 @@ pub async fn run(state: Shared, every: Duration) {
     }
 }
 
-async fn poll_once(state: &Shared, last_skips: &mut Vec<String>) -> Result<(), String> {
+async fn poll_once(state: &Shared, last_skips: &mut Vec<String>, last_other: &mut usize) -> Result<(), String> {
     let Some(bot) = state.bot.as_ref() else { return Ok(()) };
     let since = since_for_next_poll(&state.pool).await.map_err(|e| e.to_string())?;
     let matches = bot.fetch_matches_since(since).await.map_err(|e| format!("{:?}", e))?;
@@ -48,6 +49,10 @@ async fn poll_once(state: &Shared, last_skips: &mut Vec<String>) -> Result<(), S
         *state.boards_cache.lock().await = None;
         println!("Automatic import: {} new game(s), {} new player(s).", summary.imported, summary.registered);
     }
+    if summary.other_season > 0 && summary.other_season != *last_other {
+        println!("Automatic import: {} game(s) from the bot are not in season {} and were left out.", summary.other_season, state.season.map(|s| s.to_string()).unwrap_or_default());
+    }
+    *last_other = summary.other_season;
     // report skipped games once, not on every round
     let skips: Vec<String> = summary.lines.iter().filter(|l| l.starts_with("SKIPPED")).cloned().collect();
     if skips != *last_skips {
