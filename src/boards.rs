@@ -7,8 +7,9 @@ use sqlx::Row;
 use sqlx::sqlite::SqlitePool;
 use std::collections::HashMap;
 
-/// One player's KDA in one game is capped here so a single huge game does not dominate.
-pub const KDA_CAP: f64 = 10.0;
+/// One player's KDA in one game is capped here. High on purpose: real games reach 12, 15 and 30,
+/// and a low cap made different big games look identical. It only stops an absurd outlier.
+pub const KDA_CAP: f64 = 50.0;
 
 // ---------- performance ----------
 
@@ -430,7 +431,7 @@ mod tests {
     #[test]
     fn kda_is_capped() {
         let rows = vec![
-            row("Ann", 1, "Blue", "Mid", 20, 0, 20, 10_000),
+            row("Ann", 1, "Blue", "Mid", 60, 0, 40, 10_000),
             row("Bob", 1, "Red", "Mid", 0, 20, 0, 8_000),
         ];
         let ann = performance(&rows)
@@ -439,7 +440,7 @@ mod tests {
             .unwrap();
         assert!(
             close(ann.kda, KDA_CAP),
-            "40 would be uncapped, got {}",
+            "100 would be uncapped, got {}",
             ann.kda
         );
     }

@@ -507,7 +507,7 @@ const BOARDS = {
   },
   performance: {
     title: "Performance", hash: "performance",
-    about: "Each game, KDA, kill participation and gold per minute are divided by the average of everyone who played the same role, then the three are averaged. 100 is the role average. The score is the mean of the three \"vs role\" columns, so raw numbers from different roles are not directly comparable, and KDA is capped at 10 per game. With few games the role average is just a couple of lane opponents, so early scores swing a lot.",
+    about: "Each game, KDA, kill participation and gold per minute are divided by the average of everyone who played the same role, then the three are averaged. 100 is the role average. The score is the mean of the three \"vs role\" columns, so raw numbers from different roles are not directly comparable, and KDA is capped at 50 per game (deaths count as at least 1). With few games the role average is just a couple of lane opponents, so early scores swing a lot.",
     rows: d => d.boards.performance,
     empty: "No games with stats yet.",
     mini: p => p.score.toFixed(1),
