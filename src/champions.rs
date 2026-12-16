@@ -82,6 +82,7 @@ pub const CHAMPIONS: &[&str] = &[
     "Leona",
     "Lillia",
     "Lissandra",
+    "Locke",
     "Lucian",
     "Lulu",
     "Lux",
@@ -291,6 +292,12 @@ fn normalize_with<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn newest_champions_are_in_the_list() {
+        assert_eq!(normalize("locke").unwrap(), "Locke");
+        assert_eq!(CHAMPIONS.len(), 173);
+    }
+
     use super::*;
 
     #[test]
