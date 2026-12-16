@@ -855,23 +855,43 @@ function loadTwitch() {
   });
   return twitchScript;
 }
-// The player is loaded while the card is collapsed (height 0) so it can report online/offline;
-// the card opens when the stream is live and folds away again when it ends.
+// With a Twitch developer app set up, the server says whether the channel is live (checked every
+// minute) and the player is only created then. Without one, the player is loaded collapsed and
+// its own online/offline events open the card, which is less reliable for people who arrive mid-stream.
 function twitchCard() {
   const box = el("div", { class: "twitchbox", id: "twitch-embed" });
   const card = el("div", { class: "card twitch off" },
     el("div", { class: "cardhead" }, el("h3", {}, el("span", { class: "livedot" }), "Live now"),
       el("a", { href: "https://www.twitch.tv/" + TWITCH_CHANNEL, target: "_blank", rel: "noopener" }, "Open on Twitch →")),
     box);
-  loadTwitch().then(() => {
-    const embed = new Twitch.Embed(box, { width: "100%", height: "100%", channel: TWITCH_CHANNEL, layout: "video",
+  let embed = null;
+  const makeEmbed = () => loadTwitch().then(() => {
+    embed = new Twitch.Embed(box, { width: "100%", height: "100%", channel: TWITCH_CHANNEL, layout: "video",
       autoplay: false, muted: true, parent: [location.hostname] });
-    embed.addEventListener(Twitch.Embed.VIDEO_READY, () => {
-      const player = embed.getPlayer();
+    return embed;
+  });
+  const show = on => {
+    card.classList.toggle("off", !on);
+    if (!on && embed) { box.replaceChildren(); embed = null; }
+  };
+  const check = async () => {
+    if (!card.isConnected) return;   // left the home page: stop asking
+    try {
+      const r = await api("/api/live");
+      if (!r.configured) return;
+      if (r.live && !embed) await makeEmbed();
+      show(r.live);
+    } catch (e) { /* leave it as it is */ }
+    setTimeout(check, 60000);
+  };
+  api("/api/live").then(r => {
+    if (r.configured) { check(); return; }
+    makeEmbed().then(e => e.addEventListener(Twitch.Embed.VIDEO_READY, () => {
+      const player = e.getPlayer();
       player.addEventListener(Twitch.Player.ONLINE, () => card.classList.remove("off"));
       player.addEventListener(Twitch.Player.OFFLINE, () => card.classList.add("off"));
-    });
-  }).catch(() => {});   // blocked or offline: the card just stays hidden
+    })).catch(() => {});
+  }).catch(() => {});
   return card;
 }
 async function renderHome() {
@@ -887,8 +907,8 @@ async function renderHome() {
     tile("Best vs seed", topSeed ? who(topSeed.riot_id) : "—", topSeed ? signed(topSeed.vs_seed) + " vs group" : "No MMR data yet", "#vsseed"));
   const recent = games.slice(0, 6);
   put(view, tiles,
-    el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Season so far" })), buildGraph(history)),
     twitchCard(),
+    el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Season so far" })), buildGraph(history)),
     el("div", { class: "grid2" }, miniBoard(BOARDS.standings, data), miniBoard(BOARDS.performance, data), miniBoard(BOARDS.mvp, data), miniBoard(BOARDS.vs_seed, data)),
     el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Recent games" }), el("a", { href: "#games" }, "All games →")),
       recent.length ? el("ul", { class: "mini" }, recent.map(g => el("li", {}, el("span", { class: "muted", text: fmtDate(g.played_at) }),
