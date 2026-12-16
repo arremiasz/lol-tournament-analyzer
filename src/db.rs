@@ -29,7 +29,9 @@ pub async fn add_player(
 
 /// When our newest game was played, if we have any.
 pub async fn latest_game_time(pool: &SqlitePool) -> Result<Option<i64>, sqlx::Error> {
-    let row = sqlx::query("SELECT MAX(played_at) AS latest FROM games").fetch_one(pool).await?;
+    let row = sqlx::query("SELECT MAX(played_at) AS latest FROM games")
+        .fetch_one(pool)
+        .await?;
     row.try_get("latest")
 }
 
@@ -108,7 +110,12 @@ pub async fn list_player_cards(pool: &SqlitePool) -> Result<Vec<PlayerCard>, sql
 /// puts this address in an <img> tag. Returns whether it was stored.
 pub async fn set_avatar(pool: &SqlitePool, player_id: i64, url: &str) -> Result<bool, sqlx::Error> {
     let url = url.trim();
-    if !url.starts_with("https://") || url.len() > 500 || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '<') {
+    if !url.starts_with("https://")
+        || url.len() > 500
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '<')
+    {
         return Ok(false);
     }
     sqlx::query("UPDATE players SET avatar_url = ? WHERE id = ?")
@@ -162,11 +169,12 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
     .await?;
 
     // databases made before profile pictures existed get the column added
-    let has_avatar: i64 =
-        sqlx::query("SELECT COUNT(*) AS n FROM pragma_table_info('players') WHERE name = 'avatar_url'")
-            .fetch_one(&pool)
-            .await?
-            .try_get("n")?;
+    let has_avatar: i64 = sqlx::query(
+        "SELECT COUNT(*) AS n FROM pragma_table_info('players') WHERE name = 'avatar_url'",
+    )
+    .fetch_one(&pool)
+    .await?
+    .try_get("n")?;
     if has_avatar == 0 {
         sqlx::query("ALTER TABLE players ADD COLUMN avatar_url TEXT")
             .execute(&pool)
@@ -1782,12 +1790,20 @@ mod tests {
     async fn roster_has_no_stats_before_they_are_applied_and_the_saved_ones_after() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
 
         let before = game_roster(&pool, "bot-1").await.unwrap().unwrap();
-        assert!(before.iter().all(|r| r.champion.is_none() && r.kills.is_none() && r.gold.is_none()));
+        assert!(
+            before
+                .iter()
+                .all(|r| r.champion.is_none() && r.kills.is_none() && r.gold.is_none())
+        );
 
-        apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
+        apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
 
         let after = game_roster(&pool, "bot-1").await.unwrap().unwrap();
         let first = after.iter().find(|r| r.player_id == ids[0]).unwrap();
@@ -1804,33 +1820,52 @@ mod tests {
     async fn a_game_has_no_screenshot_until_one_is_saved() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
         assert!(get_screenshot(&pool, "bot-1").await.unwrap().is_none());
-        assert_eq!(list_games(&pool).await.unwrap()[0].screenshot_saved_at, None);
+        assert_eq!(
+            list_games(&pool).await.unwrap()[0].screenshot_saved_at,
+            None
+        );
     }
 
     #[tokio::test]
     async fn a_saved_screenshot_comes_back_unchanged() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
         let bytes: Vec<u8> = (0..=255u8).cycle().take(100_000).collect(); // every byte value, incl. zeros
 
-        save_screenshot(&pool, "bot-1", "image/png", &bytes).await.unwrap();
+        save_screenshot(&pool, "bot-1", "image/png", &bytes)
+            .await
+            .unwrap();
 
         let (media_type, saved) = get_screenshot(&pool, "bot-1").await.unwrap().unwrap();
         assert_eq!(media_type, "image/png");
         assert_eq!(saved, bytes);
-        assert!(list_games(&pool).await.unwrap()[0].screenshot_saved_at.is_some());
+        assert!(
+            list_games(&pool).await.unwrap()[0]
+                .screenshot_saved_at
+                .is_some()
+        );
     }
 
     #[tokio::test]
     async fn a_new_screenshot_replaces_the_old_one() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
-        save_screenshot(&pool, "bot-1", "image/png", &[1, 2, 3]).await.unwrap();
-        save_screenshot(&pool, "bot-1", "image/jpeg", &[9, 9]).await.unwrap();
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
+        save_screenshot(&pool, "bot-1", "image/png", &[1, 2, 3])
+            .await
+            .unwrap();
+        save_screenshot(&pool, "bot-1", "image/jpeg", &[9, 9])
+            .await
+            .unwrap();
 
         let (media_type, saved) = get_screenshot(&pool, "bot-1").await.unwrap().unwrap();
         assert_eq!((media_type.as_str(), saved), ("image/jpeg", vec![9, 9]));
@@ -1841,12 +1876,26 @@ mod tests {
     async fn screenshots_are_kept_per_game() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("one", &ids)).await.unwrap();
-        import_game(&pool, &imported_game("two", &ids)).await.unwrap();
-        save_screenshot(&pool, "one", "image/png", &[1]).await.unwrap();
-        save_screenshot(&pool, "two", "image/png", &[2]).await.unwrap();
-        assert_eq!(get_screenshot(&pool, "one").await.unwrap().unwrap().1, vec![1]);
-        assert_eq!(get_screenshot(&pool, "two").await.unwrap().unwrap().1, vec![2]);
+        import_game(&pool, &imported_game("one", &ids))
+            .await
+            .unwrap();
+        import_game(&pool, &imported_game("two", &ids))
+            .await
+            .unwrap();
+        save_screenshot(&pool, "one", "image/png", &[1])
+            .await
+            .unwrap();
+        save_screenshot(&pool, "two", "image/png", &[2])
+            .await
+            .unwrap();
+        assert_eq!(
+            get_screenshot(&pool, "one").await.unwrap().unwrap().1,
+            vec![1]
+        );
+        assert_eq!(
+            get_screenshot(&pool, "two").await.unwrap().unwrap().1,
+            vec![2]
+        );
     }
 
     #[tokio::test]
@@ -1860,7 +1909,9 @@ mod tests {
     async fn only_image_types_can_be_stored() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
         let result = save_screenshot(&pool, "bot-1", "text/html", b"<script>").await;
         assert!(matches!(result, Err(StatsError::Database(_))));
         assert!(get_screenshot(&pool, "bot-1").await.unwrap().is_none());
@@ -1870,11 +1921,22 @@ mod tests {
     async fn applying_stats_keeps_the_screenshot() {
         let (_dir, pool) = test_db().await;
         let ids = ten_player_ids(&pool).await;
-        import_game(&pool, &imported_game("bot-1", &ids)).await.unwrap();
-        save_screenshot(&pool, "bot-1", "image/png", &[1, 2, 3]).await.unwrap();
-        apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
-        apply_stats(&pool, "bot-1", &valid_stats(&ids)).await.unwrap();
-        assert_eq!(get_screenshot(&pool, "bot-1").await.unwrap().unwrap().1, vec![1, 2, 3]);
+        import_game(&pool, &imported_game("bot-1", &ids))
+            .await
+            .unwrap();
+        save_screenshot(&pool, "bot-1", "image/png", &[1, 2, 3])
+            .await
+            .unwrap();
+        apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
+        apply_stats(&pool, "bot-1", &valid_stats(&ids))
+            .await
+            .unwrap();
+        assert_eq!(
+            get_screenshot(&pool, "bot-1").await.unwrap().unwrap().1,
+            vec![1, 2, 3]
+        );
     }
 
     // --- profile pictures ---
@@ -1882,10 +1944,19 @@ mod tests {
     #[tokio::test]
     async fn avatars_are_stored_and_listed_without_discord_ids() {
         let (_dir, pool) = test_db().await;
-        let id = add_player(&pool, "Ann#NA1", None, Some("100000000000000001")).await.unwrap();
-        assert!(set_avatar(&pool, id, "https://cdn.discordapp.com/avatars/1/a.png").await.unwrap());
+        let id = add_player(&pool, "Ann#NA1", None, Some("100000000000000001"))
+            .await
+            .unwrap();
+        assert!(
+            set_avatar(&pool, id, "https://cdn.discordapp.com/avatars/1/a.png")
+                .await
+                .unwrap()
+        );
         let cards = list_player_cards(&pool).await.unwrap();
-        assert_eq!(cards[0].avatar_url.as_deref(), Some("https://cdn.discordapp.com/avatars/1/a.png"));
+        assert_eq!(
+            cards[0].avatar_url.as_deref(),
+            Some("https://cdn.discordapp.com/avatars/1/a.png")
+        );
         assert_eq!(cards[0].riot_id, "Ann#NA1");
     }
 
@@ -1893,9 +1964,18 @@ mod tests {
     async fn a_new_avatar_replaces_the_old_one() {
         let (_dir, pool) = test_db().await;
         let id = add_player(&pool, "Ann#NA1", None, None).await.unwrap();
-        set_avatar(&pool, id, "https://cdn.example.com/one.png").await.unwrap();
-        set_avatar(&pool, id, "https://cdn.example.com/two.png").await.unwrap();
-        assert_eq!(list_player_cards(&pool).await.unwrap()[0].avatar_url.as_deref(), Some("https://cdn.example.com/two.png"));
+        set_avatar(&pool, id, "https://cdn.example.com/one.png")
+            .await
+            .unwrap();
+        set_avatar(&pool, id, "https://cdn.example.com/two.png")
+            .await
+            .unwrap();
+        assert_eq!(
+            list_player_cards(&pool).await.unwrap()[0]
+                .avatar_url
+                .as_deref(),
+            Some("https://cdn.example.com/two.png")
+        );
     }
 
     #[tokio::test]
@@ -1910,7 +1990,11 @@ mod tests {
             "https://x.com/a b.png",
             "",
         ] {
-            assert!(!set_avatar(&pool, id, bad).await.unwrap(), "{:?} must be refused", bad);
+            assert!(
+                !set_avatar(&pool, id, bad).await.unwrap(),
+                "{:?} must be refused",
+                bad
+            );
         }
         assert_eq!(list_player_cards(&pool).await.unwrap()[0].avatar_url, None);
     }
@@ -1921,11 +2005,16 @@ mod tests {
         let path = dir.path().join("old.db");
         // the players table as it was before avatars
         {
-            let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+            let options = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true);
             let old = SqlitePool::connect_with(options).await.unwrap();
             sqlx::query("CREATE TABLE players (id INTEGER PRIMARY KEY AUTOINCREMENT, riot_id TEXT NOT NULL UNIQUE COLLATE NOCASE, discord_id TEXT UNIQUE, seed_lp INTEGER)")
                 .execute(&old).await.unwrap();
-            sqlx::query("INSERT INTO players (riot_id) VALUES ('Old#NA1')").execute(&old).await.unwrap();
+            sqlx::query("INSERT INTO players (riot_id) VALUES ('Old#NA1')")
+                .execute(&old)
+                .await
+                .unwrap();
             old.close().await;
         }
         let pool = connect(path.to_str().unwrap()).await.unwrap();

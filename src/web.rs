@@ -56,7 +56,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/history", get(history_route))
         .route("/api/live", get(live_route))
         .route("/api/auth", post(auth_check))
-        .route("/api/admin/players", get(admin_players).post(admin_add_player))
+        .route(
+            "/api/admin/players",
+            get(admin_players).post(admin_add_player),
+        )
         .route("/api/admin/players/{id}/rename", post(admin_rename_player))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
@@ -128,7 +131,10 @@ async fn index() -> Html<&'static str> {
 }
 
 /// Lets the page ask "is this key the real one?" so it only shows the editing tools to the owner.
-async fn auth_check(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+async fn auth_check(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -147,7 +153,10 @@ struct Rename {
 }
 
 /// The owner's list of players, with the Discord IDs the public list hides.
-async fn admin_players(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+async fn admin_players(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
     let players = db::list_admin_players(&state.pool).await?;
     Ok(Json(json!(
@@ -180,9 +189,11 @@ async fn admin_add_player(
             "A player with that Riot ID or Discord ID already exists.",
         )),
         Err(RegisterError::Database(e)) => Err(e.into()),
-        Err(RegisterError::InvalidRank(m) | RegisterError::InvalidRiotId(m) | RegisterError::InvalidDiscordId(m)) => {
-            Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, m))
-        }
+        Err(
+            RegisterError::InvalidRank(m)
+            | RegisterError::InvalidRiotId(m)
+            | RegisterError::InvalidDiscordId(m),
+        ) => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, m)),
     }
 }
 
@@ -201,7 +212,10 @@ async fn admin_rename_player(
             Ok(Json(json!({ "ok": true })))
         }
         Ok(false) => Err(ApiError::new(StatusCode::NOT_FOUND, "no such player")),
-        Err(e) if already_taken(&e) => Err(ApiError::new(StatusCode::CONFLICT, "Another player already has that name.")),
+        Err(e) if already_taken(&e) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Another player already has that name.",
+        )),
         Err(e) => Err(e.into()),
     }
 }
@@ -247,7 +261,10 @@ async fn history_route(State(state): State<Shared>) -> Result<Json<Value>, ApiEr
 /// The server's emblem, built into the program like the page itself.
 async fn logo() -> Response {
     (
-        [("content-type", "image/png"), ("cache-control", "public, max-age=86400")],
+        [
+            ("content-type", "image/png"),
+            ("cache-control", "public, max-age=86400"),
+        ],
         include_bytes!("logo.png").as_slice(),
     )
         .into_response()
@@ -269,7 +286,9 @@ async fn standings(State(state): State<Shared>) -> Result<Json<Value>, ApiError>
     let stats = db::player_stats(&state.pool).await?;
     let standings = score::standings(&stats);
     // players with the same score and the same number of games are level and share a rank
-    let ranks = competition_ranks(&standings.ranked, |a, b| same(a.score, b.score) && a.games == b.games);
+    let ranks = competition_ranks(&standings.ranked, |a, b| {
+        same(a.score, b.score) && a.games == b.games
+    });
     Ok(Json(json!({
         "ranked": standings.ranked.iter().zip(ranks).map(|(s, r)| standing_json(s, Some(r))).collect::<Vec<_>>(),
         "provisional": standings.provisional.iter().map(|s| standing_json(s, None)).collect::<Vec<_>>(),
@@ -396,9 +415,13 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
 
     let mvp = boards::mvp_board(&votes);
     let seed_board = boards::vs_seed(&histories);
-    let perf_ranks = competition_ranks(&performance, |a, b| same(a.score, b.score) && a.games == b.games);
+    let perf_ranks = competition_ranks(&performance, |a, b| {
+        same(a.score, b.score) && a.games == b.games
+    });
     let mvp_ranks = competition_ranks(&mvp, |a, b| a.votes == b.votes);
-    let seed_ranks = competition_ranks(&seed_board, |a, b| same(a.vs_seed, b.vs_seed) && a.games == b.games);
+    let seed_ranks = competition_ranks(&seed_board, |a, b| {
+        same(a.vs_seed, b.vs_seed) && a.games == b.games
+    });
     let value = json!({
         "performance": performance.iter().zip(perf_ranks).map(|(e, r)| performance_json(e, r)).collect::<Vec<_>>(),
         "mvp": mvp.iter().zip(mvp_ranks)
@@ -577,7 +600,10 @@ async fn screenshot_image(
             [
                 ("content-type", media_type),
                 ("x-content-type-options", "nosniff".to_string()),
-                ("cache-control", "private, max-age=0, must-revalidate".to_string()),
+                (
+                    "cache-control",
+                    "private, max-age=0, must-revalidate".to_string(),
+                ),
             ],
             bytes,
         )
@@ -606,11 +632,17 @@ async fn check(
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
     if let Err(message) = clean_champions(&mut confirmed) {
-        return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] })));
+        return Ok(Json(
+            json!({ "ok": false, "error": message, "warnings": [] }),
+        ));
     }
     let stats = match vision::to_game_stats(confirmed) {
         Ok(stats) => stats,
-        Err(message) => return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] }))),
+        Err(message) => {
+            return Ok(Json(
+                json!({ "ok": false, "error": message, "warnings": [] }),
+            ));
+        }
     };
     let sides: Vec<(i64, Team)> = roster.iter().map(|r| (r.player_id, r.team)).collect();
     Ok(Json(match check_stats(&stats, &sides) {
@@ -626,7 +658,8 @@ async fn confirm_stats(
     Json(mut confirmed): Json<vision::Confirmed>,
 ) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
-    clean_champions(&mut confirmed).map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    clean_champions(&mut confirmed)
+        .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     let stats = vision::to_game_stats(confirmed)
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     match db::apply_stats(&state.pool, &bot_game_id, &stats).await {
@@ -701,7 +734,8 @@ mod tests {
             queue_channel: None,
             season: Some(1),
             since: 0,
-            boards_cache: Mutex::new(None), twitch: None,
+            boards_cache: Mutex::new(None),
+            twitch: None,
         });
         (dir, state, ids)
     }
@@ -743,7 +777,9 @@ mod tests {
             .map(|(i, id)| {
                 let kills = [3, 2, 4, 1, 5][i % 5];
                 let assists = [5, 6, 7, 8, 9][i % 5];
-                let champion = ["Ahri", "Zed", "Lux", "Jax", "Vi", "Nami", "Sett", "Ashe", "Zac", "Thresh"][i % 10];
+                let champion = [
+                    "Ahri", "Zed", "Lux", "Jax", "Vi", "Nami", "Sett", "Ashe", "Zac", "Thresh",
+                ][i % 10];
                 json!({
                     "player_id": id, "champion": champion,
                     "kills": kills, "deaths": 3,
@@ -818,7 +854,8 @@ mod tests {
             queue_channel: None,
             season: None,
             since: 0,
-            boards_cache: Mutex::new(None), twitch: None,
+            boards_cache: Mutex::new(None),
+            twitch: None,
         });
         let (status, _) = call(
             &open,
@@ -940,7 +977,11 @@ mod tests {
         }
         for row in body["performance"].as_array().unwrap() {
             assert!(row["rank"].is_u64());
-            assert!(row["kda_vs_role"].is_f64() && row["kp_vs_role"].is_f64() && row["gold_vs_role"].is_f64());
+            assert!(
+                row["kda_vs_role"].is_f64()
+                    && row["kp_vs_role"].is_f64()
+                    && row["gold_vs_role"].is_f64()
+            );
             assert!(row["roles"].is_string());
         }
     }
@@ -954,7 +995,8 @@ mod tests {
         );
         body.extend_from_slice(file);
         body.extend_from_slice(b"\r\n--X--\r\n");
-        let mut builder = Request::post(path).header("content-type", "multipart/form-data; boundary=X");
+        let mut builder =
+            Request::post(path).header("content-type", "multipart/form-data; boundary=X");
         if let Some(pw) = password {
             builder = builder.header("authorization", format!("Bearer {}", pw));
         }
@@ -964,26 +1006,47 @@ mod tests {
     #[tokio::test]
     async fn without_a_vision_key_the_picture_is_kept_but_reading_it_is_503() {
         let (_d, state, _) = setup().await;
-        let (status, _) =
-            call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+        let (status, _) = call(
+            &state,
+            multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD),
+        )
+        .await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_some(), "kept for hand entry");
+        assert!(
+            db::get_screenshot(&state.pool, "g1")
+                .await
+                .unwrap()
+                .is_some(),
+            "kept for hand entry"
+        );
     }
 
     #[tokio::test]
     async fn a_screenshot_for_an_unknown_game_is_404() {
         let (_d, state, _) = setup().await;
-        let (status, _) =
-            call(&state, multipart_request("/api/games/nope/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+        let (status, _) = call(
+            &state,
+            multipart_request("/api/games/nope/screenshot", Some(PASSWORD), PNG_HEAD),
+        )
+        .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn uploading_needs_the_password_and_saves_nothing_without_it() {
         let (_d, state, _) = setup().await;
-        let (status, _) = call(&state, multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)).await;
+        let (status, _) = call(
+            &state,
+            multipart_request("/api/games/g1/screenshot", None, PNG_HEAD),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_none());
+        assert!(
+            db::get_screenshot(&state.pool, "g1")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -991,11 +1054,20 @@ mod tests {
         let (_d, state, _) = setup().await;
         let (status, _) = call(
             &state,
-            multipart_request("/api/games/g1/screenshot", Some(PASSWORD), b"<html><script>alert(1)</script>"),
+            multipart_request(
+                "/api/games/g1/screenshot",
+                Some(PASSWORD),
+                b"<html><script>alert(1)</script>",
+            ),
         )
         .await;
         assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
-        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_none());
+        assert!(
+            db::get_screenshot(&state.pool, "g1")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -1004,9 +1076,16 @@ mod tests {
         let (status, _) = call(&state, authed_get("/api/games/g1/screenshot")).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
-        call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+        call(
+            &state,
+            multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD),
+        )
+        .await;
 
-        let response = router(state.clone()).oneshot(authed_get("/api/games/g1/screenshot")).await.unwrap();
+        let response = router(state.clone())
+            .oneshot(authed_get("/api/games/g1/screenshot"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "image/png");
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
@@ -1150,11 +1229,17 @@ mod tests {
     #[tokio::test]
     async fn check_reports_ok_without_saving() {
         let (_d, state, ids) = setup().await;
-        let (status, body) =
-            call(&state, post_json("/api/games/g1/check", Some(PASSWORD), confirmed_body(&ids))).await;
+        let (status, body) = call(
+            &state,
+            post_json("/api/games/g1/check", Some(PASSWORD), confirmed_body(&ids)),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
-        assert!(!db::list_games(&state.pool).await.unwrap()[0].has_stats, "checking must not save");
+        assert!(
+            !db::list_games(&state.pool).await.unwrap()[0].has_stats,
+            "checking must not save"
+        );
     }
 
     #[tokio::test]
@@ -1162,7 +1247,11 @@ mod tests {
         let (_d, state, ids) = setup().await;
         let mut body = confirmed_body(&ids);
         body["rows"][0]["assists"] = json!(100);
-        let (status, reply) = call(&state, post_json("/api/games/g1/check", Some(PASSWORD), body)).await;
+        let (status, reply) = call(
+            &state,
+            post_json("/api/games/g1/check", Some(PASSWORD), body),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("kills"));
@@ -1171,10 +1260,21 @@ mod tests {
     #[tokio::test]
     async fn check_needs_the_password_and_a_real_game() {
         let (_d, state, ids) = setup().await;
-        let (status, _) = call(&state, post_json("/api/games/g1/check", None, confirmed_body(&ids))).await;
+        let (status, _) = call(
+            &state,
+            post_json("/api/games/g1/check", None, confirmed_body(&ids)),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let (status, _) =
-            call(&state, post_json("/api/games/nope/check", Some(PASSWORD), confirmed_body(&ids))).await;
+        let (status, _) = call(
+            &state,
+            post_json(
+                "/api/games/nope/check",
+                Some(PASSWORD),
+                confirmed_body(&ids),
+            ),
+        )
+        .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
@@ -1184,10 +1284,19 @@ mod tests {
         let (_, before) = call(&state, get_req("/api/games/g1/roster")).await;
         assert!(before[0]["kills"].is_null() && before[0]["champion"].is_null());
 
-        call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), confirmed_body(&ids))).await;
+        call(
+            &state,
+            post_json("/api/games/g1/stats", Some(PASSWORD), confirmed_body(&ids)),
+        )
+        .await;
 
         let (_, after) = call(&state, get_req("/api/games/g1/roster")).await;
-        let saved: Vec<&Value> = after.as_array().unwrap().iter().filter(|r| r["player_id"] == ids[0]).collect();
+        let saved: Vec<&Value> = after
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["player_id"] == ids[0])
+            .collect();
         assert_eq!(saved[0]["champion"], "Ahri");
         assert_eq!(saved[0]["kills"], 3);
         assert_eq!(saved[0]["gold"], 10_000);
@@ -1198,16 +1307,34 @@ mod tests {
     #[tokio::test]
     async fn viewers_can_open_screenshots_but_not_upload_them() {
         let (_d, state, _) = setup().await;
-        call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
-        let response = router(state.clone()).oneshot(get_req("/api/games/g1/screenshot")).await.unwrap();
+        call(
+            &state,
+            multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD),
+        )
+        .await;
+        let response = router(state.clone())
+            .oneshot(get_req("/api/games/g1/screenshot"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(call(&state, multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            call(
+                &state,
+                multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]
     async fn the_emblem_is_served_as_a_png() {
         let (_d, state, _) = setup().await;
-        let response = router(state.clone()).oneshot(get_req("/logo.png")).await.unwrap();
+        let response = router(state.clone())
+            .oneshot(get_req("/logo.png"))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "image/png");
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -1219,7 +1346,12 @@ mod tests {
         let (_d, state, _) = setup().await;
         let (_, body) = call(&state, get_req("/api/players")).await;
         // the test games give some players an MMR before their first game
-        assert!(body.as_array().unwrap().iter().all(|p| p.get("seed_mmr").is_some()));
+        assert!(
+            body.as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p.get("seed_mmr").is_some())
+        );
     }
 
     #[tokio::test]
@@ -1228,14 +1360,29 @@ mod tests {
         let (status, body) = call(&state, post_json("/api/auth", Some(PASSWORD), json!({}))).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["ok"], true);
-        assert_eq!(call(&state, post_json("/api/auth", Some("wrong-password"), json!({}))).await.0, StatusCode::UNAUTHORIZED);
-        assert_eq!(call(&state, post_json("/api/auth", None, json!({}))).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            call(
+                &state,
+                post_json("/api/auth", Some("wrong-password"), json!({}))
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(&state, post_json("/api/auth", None, json!({})))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]
     async fn players_are_listed_with_pictures_and_without_discord_ids() {
         let (_d, state, ids) = setup().await;
-        db::set_avatar(&state.pool, ids[0], "https://cdn.example/a.png").await.unwrap();
+        db::set_avatar(&state.pool, ids[0], "https://cdn.example/a.png")
+            .await
+            .unwrap();
         let (status, body) = call(&state, get_req("/api/players")).await;
         assert_eq!(status, StatusCode::OK);
         let list = body.as_array().unwrap();
@@ -1257,7 +1404,10 @@ mod tests {
         for metric in ["score", "performance"] {
             let list = body["metrics"][metric].as_array().unwrap();
             assert_eq!(list.len(), 10, "{}", metric);
-            assert!(list.iter().all(|s| s["values"].as_array().unwrap().len() == games + 1));
+            assert!(
+                list.iter()
+                    .all(|s| s["values"].as_array().unwrap().len() == games + 1)
+            );
         }
         assert!(body["metrics"]["mmr"].is_array() && body["metrics"]["vs_seed"].is_array());
     }
@@ -1265,10 +1415,19 @@ mod tests {
     #[tokio::test]
     async fn history_is_empty_but_valid_with_no_games() {
         let dir = tempfile::tempdir().unwrap();
-        let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
+        let pool = db::connect(dir.path().join("t.db").to_str().unwrap())
+            .await
+            .unwrap();
         let state = Arc::new(AppState {
-            pool, password: PASSWORD.into(), vision: None, bot: None,
-            queue_channel: None, season: None, since: 0, boards_cache: Mutex::new(None), twitch: None,
+            pool,
+            password: PASSWORD.into(),
+            vision: None,
+            bot: None,
+            queue_channel: None,
+            season: None,
+            since: 0,
+            boards_cache: Mutex::new(None),
+            twitch: None,
         });
         let (status, body) = call(&state, get_req("/api/history")).await;
         assert_eq!(status, StatusCode::OK);
@@ -1283,10 +1442,19 @@ mod tests {
         let (_d, state, ids) = setup().await;
         let mut body = confirmed_body(&ids);
         body["rows"][0]["champion"] = json!("  kai sa ");
-        let (status, _) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body)).await;
+        let (status, _) = call(
+            &state,
+            post_json("/api/games/g1/stats", Some(PASSWORD), body),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         let (_, roster) = call(&state, get_req("/api/games/g1/roster")).await;
-        let saved = roster.as_array().unwrap().iter().find(|r| r["player_id"] == ids[0]).unwrap();
+        let saved = roster
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["player_id"] == ids[0])
+            .unwrap();
         assert_eq!(saved["champion"], "Kai'Sa");
     }
 
@@ -1295,13 +1463,26 @@ mod tests {
         let (_d, state, ids) = setup().await;
         let mut body = confirmed_body(&ids);
         body["rows"][3]["champion"] = json!("Ahrii");
-        let (status, reply) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body.clone())).await;
+        let (status, reply) = call(
+            &state,
+            post_json("/api/games/g1/stats", Some(PASSWORD), body.clone()),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(reply["error"].as_str().unwrap().contains("Did you mean Ahri"));
+        assert!(
+            reply["error"]
+                .as_str()
+                .unwrap()
+                .contains("Did you mean Ahri")
+        );
         assert!(!db::list_games(&state.pool).await.unwrap()[0].has_stats);
 
         // the live check shows the same problem as data
-        let (status, reply) = call(&state, post_json("/api/games/g1/check", Some(PASSWORD), body)).await;
+        let (status, reply) = call(
+            &state,
+            post_json("/api/games/g1/check", Some(PASSWORD), body),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("Ahri"));
@@ -1312,7 +1493,10 @@ mod tests {
     #[tokio::test]
     async fn the_player_list_is_for_the_owner_only() {
         let (_d, state, ids) = setup().await;
-        assert_eq!(call(&state, get_req("/api/admin/players")).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            call(&state, get_req("/api/admin/players")).await.0,
+            StatusCode::UNAUTHORIZED
+        );
         let (status, body) = call(&state, authed_get("/api/admin/players")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.as_array().unwrap().len(), ids.len());
@@ -1323,33 +1507,108 @@ mod tests {
     async fn the_owner_can_add_a_player_and_duplicates_are_refused() {
         let (_d, state, _) = setup().await;
         let new = json!({ "riot_id": "Newbie#EUW", "discord_id": "123456789012345678", "rank": "gold 2" });
-        assert_eq!(call(&state, post_json("/api/admin/players", None, new.clone())).await.0, StatusCode::UNAUTHORIZED);
-        let (status, _) = call(&state, post_json("/api/admin/players", Some(PASSWORD), new.clone())).await;
+        assert_eq!(
+            call(&state, post_json("/api/admin/players", None, new.clone()))
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (status, _) = call(
+            &state,
+            post_json("/api/admin/players", Some(PASSWORD), new.clone()),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
-        let (status, reply) = call(&state, post_json("/api/admin/players", Some(PASSWORD), new)).await;
+        let (status, reply) =
+            call(&state, post_json("/api/admin/players", Some(PASSWORD), new)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{}", reply);
         let bad = json!({ "riot_id": "NoTag", "discord_id": "123456789012345679" });
-        assert_eq!(call(&state, post_json("/api/admin/players", Some(PASSWORD), bad)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            call(&state, post_json("/api/admin/players", Some(PASSWORD), bad))
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
         let bad_id = json!({ "riot_id": "A#B", "discord_id": "12" });
-        assert_eq!(call(&state, post_json("/api/admin/players", Some(PASSWORD), bad_id)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-        let bad_rank = json!({ "riot_id": "A#B", "discord_id": "123456789012345670", "rank": "banana 9" });
-        assert_eq!(call(&state, post_json("/api/admin/players", Some(PASSWORD), bad_rank)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            call(
+                &state,
+                post_json("/api/admin/players", Some(PASSWORD), bad_id)
+            )
+            .await
+            .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        let bad_rank =
+            json!({ "riot_id": "A#B", "discord_id": "123456789012345670", "rank": "banana 9" });
+        assert_eq!(
+            call(
+                &state,
+                post_json("/api/admin/players", Some(PASSWORD), bad_rank)
+            )
+            .await
+            .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
 
     #[tokio::test]
     async fn renaming_changes_the_name_everywhere_and_refuses_clashes() {
         let (_d, state, ids) = setup().await;
         let url = format!("/api/admin/players/{}/rename", ids[0]);
-        assert_eq!(call(&state, post_json(&url, None, json!({ "riot_id": "Renamed" }))).await.0, StatusCode::UNAUTHORIZED);
-        let (status, _) = call(&state, post_json(&url, Some(PASSWORD), json!({ "riot_id": "  Renamed  " }))).await;
+        assert_eq!(
+            call(
+                &state,
+                post_json(&url, None, json!({ "riot_id": "Renamed" }))
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (status, _) = call(
+            &state,
+            post_json(&url, Some(PASSWORD), json!({ "riot_id": "  Renamed  " })),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         let (_, players) = call(&state, get_req("/api/players")).await;
-        assert!(players.as_array().unwrap().iter().any(|p| p["riot_id"] == "Renamed"));
+        assert!(
+            players
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p["riot_id"] == "Renamed")
+        );
         // a clash with another player (names ignore case) and an empty name are refused
         let clash = json!({ "riot_id": "renamed" });
         let other = format!("/api/admin/players/{}/rename", ids[1]);
-        assert_eq!(call(&state, post_json(&other, Some(PASSWORD), clash)).await.0, StatusCode::CONFLICT);
-        assert_eq!(call(&state, post_json(&other, Some(PASSWORD), json!({ "riot_id": " " }))).await.0, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(call(&state, post_json("/api/admin/players/99999/rename", Some(PASSWORD), json!({ "riot_id": "X" }))).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            call(&state, post_json(&other, Some(PASSWORD), clash))
+                .await
+                .0,
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            call(
+                &state,
+                post_json(&other, Some(PASSWORD), json!({ "riot_id": " " }))
+            )
+            .await
+            .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            call(
+                &state,
+                post_json(
+                    "/api/admin/players/99999/rename",
+                    Some(PASSWORD),
+                    json!({ "riot_id": "X" })
+                )
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
     }
 }

@@ -37,10 +37,22 @@ pub fn live_from_streams(body: &Value) -> bool {
 
 impl TwitchClient {
     pub fn new(client_id: String, secret: String, channel: String) -> Self {
-        Self::with_urls(client_id, secret, channel, TOKEN_URL.to_string(), API_URL.to_string())
+        Self::with_urls(
+            client_id,
+            secret,
+            channel,
+            TOKEN_URL.to_string(),
+            API_URL.to_string(),
+        )
     }
 
-    pub fn with_urls(client_id: String, secret: String, channel: String, token_url: String, api_url: String) -> Self {
+    pub fn with_urls(
+        client_id: String,
+        secret: String,
+        channel: String,
+        token_url: String,
+        api_url: String,
+    ) -> Self {
         Self {
             http: reqwest::Client::new(),
             token_url,
@@ -69,12 +81,22 @@ impl TwitchClient {
             .await
             .map_err(|e| format!("Twitch token request failed: {}", e))?;
         let status = response.status();
-        let text = response.text().await.map_err(|e| format!("Twitch token answer unreadable: {}", e))?;
-        let body: Value = serde_json::from_str(&text).map_err(|e| format!("Twitch token answer unreadable: {}", e))?;
+        let text = response
+            .text()
+            .await
+            .map_err(|e| format!("Twitch token answer unreadable: {}", e))?;
+        let body: Value = serde_json::from_str(&text)
+            .map_err(|e| format!("Twitch token answer unreadable: {}", e))?;
         if !status.is_success() {
-            return Err(format!("Twitch refused the client id/secret ({}): {}", status.as_u16(), body["message"]));
+            return Err(format!(
+                "Twitch refused the client id/secret ({}): {}",
+                status.as_u16(),
+                body["message"]
+            ));
         }
-        let token = body["access_token"].as_str().ok_or("Twitch token answer had no access_token")?;
+        let token = body["access_token"]
+            .as_str()
+            .ok_or("Twitch token answer had no access_token")?;
         let lifetime = body["expires_in"].as_u64().unwrap_or(3600);
         // renew a little early
         let until = Instant::now() + Duration::from_secs(lifetime.saturating_sub(300).max(60));
@@ -82,8 +104,11 @@ impl TwitchClient {
     }
 
     async fn ask(&self, token: &str) -> Result<(u16, Value), String> {
-        let url = reqwest::Url::parse_with_params(&self.api_url, &[("user_login", self.channel.as_str())])
-            .map_err(|e| format!("bad Twitch url: {}", e))?;
+        let url = reqwest::Url::parse_with_params(
+            &self.api_url,
+            &[("user_login", self.channel.as_str())],
+        )
+        .map_err(|e| format!("bad Twitch url: {}", e))?;
         let response = self
             .http
             .get(url)
@@ -93,7 +118,12 @@ impl TwitchClient {
             .await
             .map_err(|e| format!("Twitch request failed: {}", e))?;
         let status = response.status().as_u16();
-        let body: Value = response.text().await.ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+        let body: Value = response
+            .text()
+            .await
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
         Ok((status, body))
     }
 
@@ -134,13 +164,23 @@ impl TwitchClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{Json, Router, extract::State, http::{HeaderMap, StatusCode}, routing::{get, post}};
+    use axum::{
+        Json, Router,
+        extract::State,
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+    };
     use serde_json::json;
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
 
     #[test]
     fn a_live_stream_is_live_and_an_empty_list_is_not() {
-        assert!(live_from_streams(&json!({"data": [{"type": "live", "user_login": "x"}]})));
+        assert!(live_from_streams(
+            &json!({"data": [{"type": "live", "user_login": "x"}]})
+        ));
         assert!(!live_from_streams(&json!({"data": []})));
         assert!(!live_from_streams(&json!({"data": [{"type": ""}]})));
         assert!(!live_from_streams(&json!({})));
@@ -162,22 +202,43 @@ mod tests {
         async fn streams(State(f): State<Fake>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
             let n = f.asks.fetch_add(1, Ordering::SeqCst);
             let ok = headers.get("client-id").map(|v| v == "id").unwrap_or(false)
-                && headers.get("authorization").map(|v| v.to_str().unwrap().starts_with("Bearer tok")).unwrap_or(false);
+                && headers
+                    .get("authorization")
+                    .map(|v| v.to_str().unwrap().starts_with("Bearer tok"))
+                    .unwrap_or(false);
             if !ok || (f.reject_first && n == 0) {
-                return (StatusCode::UNAUTHORIZED, Json(json!({"message": "bad token"})));
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"message": "bad token"})),
+                );
             }
-            let data = if f.live { json!([{"type": "live"}]) } else { json!([]) };
+            let data = if f.live {
+                json!([{"type": "live"}])
+            } else {
+                json!([])
+            };
             (StatusCode::OK, Json(json!({"data": data})))
         }
-        let app = Router::new().route("/token", post(token)).route("/streams", get(streams)).with_state(fake);
+        let app = Router::new()
+            .route("/token", post(token))
+            .route("/streams", get(streams))
+            .with_state(fake);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        (format!("http://{}/token", addr), format!("http://{}/streams", addr))
+        (
+            format!("http://{}/token", addr),
+            format!("http://{}/streams", addr),
+        )
     }
 
     fn fake(live: bool, reject_first: bool) -> Fake {
-        Fake { tokens: Arc::new(AtomicUsize::new(0)), asks: Arc::new(AtomicUsize::new(0)), live, reject_first }
+        Fake {
+            tokens: Arc::new(AtomicUsize::new(0)),
+            asks: Arc::new(AtomicUsize::new(0)),
+            live,
+            reject_first,
+        }
     }
 
     #[tokio::test]
@@ -211,7 +272,13 @@ mod tests {
     #[tokio::test]
     async fn a_wrong_secret_is_an_error_not_offline() {
         // nothing is listening here
-        let client = TwitchClient::with_urls("id".into(), "bad".into(), "chan".into(), "http://127.0.0.1:1/token".into(), "http://127.0.0.1:1/s".into());
+        let client = TwitchClient::with_urls(
+            "id".into(),
+            "bad".into(),
+            "chan".into(),
+            "http://127.0.0.1:1/token".into(),
+            "http://127.0.0.1:1/s".into(),
+        );
         assert!(client.is_live().await.is_err());
     }
 }

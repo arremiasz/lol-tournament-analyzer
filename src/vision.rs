@@ -786,7 +786,10 @@ mod tests {
         let rev = review(&r, &roster());
         assert_eq!(rev.rows[0].gold, None);
         assert_eq!(rev.rows[0].kills, Some(2));
-        assert_eq!(rev.rows[0].champion, "", "champions are never filled in from the reading");
+        assert_eq!(
+            rev.rows[0].champion, "",
+            "champions are never filled in from the reading"
+        );
     }
 
     // --- confirmed form -> GameStats ---
