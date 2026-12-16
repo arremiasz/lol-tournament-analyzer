@@ -113,6 +113,12 @@ td.n, th.n { text-align: right; font: 500 13px var(--mono); }
 th.n { font: 700 13px var(--display); }
 .tablewrap { overflow-x: auto; }
 .muted { color: var(--muted); }
+.twitchbox { aspect-ratio: 16 / 9; width: 100%; max-width: 960px; margin: 10px auto 0; background: #000; }
+.twitchbox iframe { width: 100%; height: 100%; border: 0; display: block; }
+.card.twitch.off { height: 0; overflow: hidden; padding: 0; margin: 0; border: 0; opacity: 0; pointer-events: none; }
+.card.twitch.off .twitchbox { margin: 0; }
+.livedot { display: inline-block; width: 9px; height: 9px; margin-right: 10px; border-radius: 50%; background: var(--accent); animation: livepulse 1.4s ease-in-out infinite; }
+@keyframes livepulse { 50% { opacity: .35; } }
 .help { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-left: 12px; border: 1px solid var(--muted); border-radius: 50%; font: 500 12px var(--mono); color: var(--muted); cursor: help; vertical-align: middle; }
 .help:hover, .help:focus { color: var(--text); border-color: currentColor; outline: none; }
 .badge { display: inline-block; font: 500 10px/1 var(--mono); letter-spacing: .8px; text-transform: uppercase; padding: 4px 8px; border: 1px solid var(--line2); color: var(--muted); }
@@ -836,6 +842,38 @@ function miniBoard(def, data) {
       el("span", { class: "rk", text: rankText(p) }), who(p.riot_id),
       el("span", { class: "val " + (def.miniCls ? def.miniCls(p) : ""), text: def.mini(p) })))) : el("p", { class: "muted", text: def.empty }));
 }
+// ---------- the live stream: only shown while the channel is live ----------
+const TWITCH_CHANNEL = "space__spaghetti";
+let twitchScript = null;
+function loadTwitch() {
+  if (!twitchScript) twitchScript = new Promise((ok, no) => {
+    if (window.Twitch && window.Twitch.Embed) return ok();
+    const s = document.createElement("script");
+    s.src = "https://embed.twitch.tv/embed/v1.js";
+    s.onload = ok; s.onerror = () => no(new Error("twitch script blocked"));
+    document.head.appendChild(s);
+  });
+  return twitchScript;
+}
+// The player is loaded while the card is collapsed (height 0) so it can report online/offline;
+// the card opens when the stream is live and folds away again when it ends.
+function twitchCard() {
+  const box = el("div", { class: "twitchbox", id: "twitch-embed" });
+  const card = el("div", { class: "card twitch off" },
+    el("div", { class: "cardhead" }, el("h3", {}, el("span", { class: "livedot" }), "Live now"),
+      el("a", { href: "https://www.twitch.tv/" + TWITCH_CHANNEL, target: "_blank", rel: "noopener" }, "Open on Twitch →")),
+    box);
+  loadTwitch().then(() => {
+    const embed = new Twitch.Embed(box, { width: "100%", height: "100%", channel: TWITCH_CHANNEL, layout: "video",
+      autoplay: false, muted: true, parent: [location.hostname] });
+    embed.addEventListener(Twitch.Embed.VIDEO_READY, () => {
+      const player = embed.getPlayer();
+      player.addEventListener(Twitch.Player.ONLINE, () => card.classList.remove("off"));
+      player.addEventListener(Twitch.Player.OFFLINE, () => card.classList.add("off"));
+    });
+  }).catch(() => {});   // blocked or offline: the card just stays hidden
+  return card;
+}
 async function renderHome() {
   const [data, history, games] = await Promise.all([loadBoardData(), api("/api/history"), api("/api/games"), loadPlayers()]);
   const lead = (data.standings.ranked[0] || null), topPerf = data.boards.performance[0], topMvp = data.boards.mvp[0], topSeed = data.boards.vs_seed[0];
@@ -850,6 +888,7 @@ async function renderHome() {
   const recent = games.slice(0, 6);
   put(view, tiles,
     el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Season so far" })), buildGraph(history)),
+    twitchCard(),
     el("div", { class: "grid2" }, miniBoard(BOARDS.standings, data), miniBoard(BOARDS.performance, data), miniBoard(BOARDS.mvp, data), miniBoard(BOARDS.vs_seed, data)),
     el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Recent games" }), el("a", { href: "#games" }, "All games →")),
       recent.length ? el("ul", { class: "mini" }, recent.map(g => el("li", {}, el("span", { class: "muted", text: fmtDate(g.played_at) }),
