@@ -1,8 +1,10 @@
 mod boards;
+mod champions;
 mod bot;
 mod config;
 mod db;
 mod game;
+mod history;
 mod import;
 mod rank;
 mod register;

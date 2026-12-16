@@ -59,7 +59,8 @@ fn ratio(value: f64, average: f64) -> f64 {
     if average > 0.0 { value / average } else { 1.0 }
 }
 
-pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
+/// Each row's metrics and its score for that one game (100 = the role average), in the input order.
+fn scored(rows: &[PerfRow]) -> Vec<(Metrics, f64)> {
     // team kills per (game, team)
     let mut team_kills: HashMap<(i64, &str), i64> = HashMap::new();
     for row in rows {
@@ -68,19 +69,14 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
             .or_default() += row.kills;
     }
 
-    let all: Vec<(&PerfRow, Metrics)> = rows
+    let all: Vec<Metrics> = rows
         .iter()
-        .map(|row| {
-            (
-                row,
-                metrics(row, team_kills[&(row.game_id, row.team.as_str())]),
-            )
-        })
+        .map(|row| metrics(row, team_kills[&(row.game_id, row.team.as_str())]))
         .collect();
 
     // role averages of each metric
     let mut sums: HashMap<&str, (f64, f64, f64, f64)> = HashMap::new();
-    for (row, m) in &all {
+    for (row, m) in rows.iter().zip(&all) {
         let entry = sums.entry(row.role.as_str()).or_default();
         entry.0 += m.kda;
         entry.1 += m.kp;
@@ -88,6 +84,23 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
         entry.3 += 1.0;
     }
 
+    rows.iter()
+        .zip(all)
+        .map(|(row, m)| {
+            let (k, p, g, n) = sums[row.role.as_str()];
+            let game_score =
+                100.0 * (ratio(m.kda, k / n) + ratio(m.kp, p / n) + ratio(m.gpm, g / n)) / 3.0;
+            (m, game_score)
+        })
+        .collect()
+}
+
+/// The score of each row for its one game, in the input order. Used for the history graph.
+pub fn game_scores(rows: &[PerfRow]) -> Vec<f64> {
+    scored(rows).into_iter().map(|(_, score)| score).collect()
+}
+
+pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
     struct Acc {
         games: i64,
         kda: f64,
@@ -96,10 +109,7 @@ pub fn performance(rows: &[PerfRow]) -> Vec<PerformanceEntry> {
         score: f64,
     }
     let mut per_player: HashMap<&str, Acc> = HashMap::new();
-    for (row, m) in &all {
-        let (k, p, g, n) = sums[row.role.as_str()];
-        let game_score =
-            100.0 * (ratio(m.kda, k / n) + ratio(m.kp, p / n) + ratio(m.gpm, g / n)) / 3.0;
+    for (row, (m, game_score)) in rows.iter().zip(scored(rows)) {
         let acc = per_player.entry(row.riot_id.as_str()).or_insert(Acc {
             games: 0,
             kda: 0.0,
@@ -555,5 +565,20 @@ mod tests {
         let board = vs_seed(&[history("Ann", 1000, &[980]), history("Bob", 1000, &[900])]);
         assert_eq!(board[0].riot_id, "Ann");
         assert!(board[0].vs_seed > 0.0);
+    }
+
+    #[test]
+    fn game_scores_follow_the_input_order_and_average_to_the_players_score() {
+        let rows = vec![
+            row("Ann", 1, "Blue", "Mid", 8, 1, 6, 15_000),
+            row("Bob", 1, "Red", "Mid", 1, 7, 2, 8_000),
+            row("Ann", 2, "Blue", "Mid", 2, 3, 2, 10_000),
+            row("Bob", 2, "Red", "Mid", 4, 3, 4, 11_000),
+        ];
+        let scores = super::game_scores(&rows);
+        assert_eq!(scores.len(), 4);
+        assert!(scores[0] > scores[1], "Ann beat Bob in game 1");
+        let ann = performance(&rows).into_iter().find(|e| e.riot_id == "Ann").unwrap();
+        assert!(close(ann.score, (scores[0] + scores[2]) / 2.0));
     }
 }

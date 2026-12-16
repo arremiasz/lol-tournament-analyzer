@@ -20,7 +20,7 @@ Read it and reply with ONLY a JSON object, no other text, in exactly this shape:
     {
       "totals": {"kills": 0, "deaths": 0, "assists": 0, "gold": 0},
       "players": [
-        {"name": "summoner name exactly as shown", "champion": "champion name",
+        {"name": "summoner name exactly as shown",
          "kills": 0, "deaths": 0, "assists": 0, "gold": 0}
       ]
     }
@@ -30,7 +30,7 @@ Rules:
 - Two teams, in the order they are shown, five players each, in the order shown.
 - "totals" are the team numbers printed in the header of that team. Use null for any you cannot read.
 - Gold is a whole number with no commas or "k" suffix.
-- The scoreboard shows champion icons. Give the champion's name if you recognize the icon, otherwise "Unknown".
+- Do not identify champions. The scoreboard shows only icons and they are entered by hand.
 - Copy summoner names exactly, including special characters.
 - Do not guess a number you cannot read: use null for that field."#;
 
@@ -387,7 +387,8 @@ pub fn review(reading: &ScreenReading, roster: &[RosterPlayer]) -> Review {
             rows.push(ReviewRow {
                 screen_name: p.name.clone(),
                 player_id: matched[i][k],
-                champion: p.champion.clone(),
+                // champions are always entered by hand, whatever the model said
+                champion: String::new(),
                 kills: p.kills,
                 deaths: p.deaths,
                 assists: p.assists,
@@ -771,6 +772,11 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_does_not_ask_for_champions() {
+        assert!(!PROMPT.contains("\"champion\""));
+    }
+
+    #[test]
     fn rows_keep_the_numbers_including_unreadable_ones() {
         let mut r = reading(
             ["Ann", "Bob", "Cy", "Di", "Ed"],
@@ -780,7 +786,7 @@ mod tests {
         let rev = review(&r, &roster());
         assert_eq!(rev.rows[0].gold, None);
         assert_eq!(rev.rows[0].kills, Some(2));
-        assert_eq!(rev.rows[0].champion, "Ahri");
+        assert_eq!(rev.rows[0].champion, "", "champions are never filled in from the reading");
     }
 
     // --- confirmed form -> GameStats ---

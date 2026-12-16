@@ -38,6 +38,8 @@ pub struct BotPlayer {
     pub name: String,
     pub role: String,
     pub game_character: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
     pub old_mmr: i64,
     pub now_mmr: i64,
     pub mmr_change: i64,

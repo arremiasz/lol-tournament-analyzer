@@ -1,0 +1,1130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;700;800&family=Hanken+Grotesk:wght@400;500;600;700&family=Martian+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<title>A.S.S. · Albanian Super Server</title>
+<link rel="icon" type="image/png" href="/logo.png">
+<style>
+
+:root {
+  color-scheme: dark;
+  --bg: #090c10; --panel: #0e1319; --panel2: #151c25; --text: #f1ece6; --muted: #8a8f96; --line: #232b35; --line2: #34404d;
+  --accent: #f03238; --accent2: #ffffff; --accent-ink: #ffffff;
+  --blue: #5aa2ff; --red: #ff6b5e; --good: #5fd49a; --warn: #e5b04f; --bad: #ff6b5e;
+  --warn-bg: #2d2412; --bad-bg: #351a19; --good-bg: #12291f; --field: #0a0e13;
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "Hanken Grotesk", "Segoe UI", sans-serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body { margin: 0; color: var(--text); font: 15px/1.5 var(--body); min-height: 100vh;
+  background:
+    radial-gradient(1100px 420px at 78% -80px, rgba(238,43,47,.16), transparent 70%),
+    radial-gradient(900px 500px at -10% 12%, rgba(238,43,47,.07), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 28 49'%3E%3Cpath fill='%23ffffff' fill-opacity='.04' fill-rule='evenodd' d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/svg%3E"),
+    var(--bg);
+  background-attachment: fixed; }
+a { color: var(--accent); }
+body::after { content: ""; position: fixed; right: -90px; bottom: -90px; width: 460px; height: 460px; background: url(/logo.png) center/contain no-repeat;
+  opacity: .045; pointer-events: none; z-index: 0; border-radius: 50%; mix-blend-mode: screen; }
+header, main, footer { position: relative; z-index: 1; }
+header { position: sticky; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+
+/* ---- the top: wordmark, a nav with a gliding marker, and a scrolling results ticker ---- */
+header { position: sticky; top: 0; z-index: 20; background: rgba(9,12,16,.9); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line2); }
+.bar { display: flex; align-items: stretch; gap: 8px 28px; padding: 0 18px; max-width: 1280px; margin: 0 auto; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: var(--text); text-decoration: none; }
+.brand img { width: 44px; height: 44px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(238,43,47,.5), 0 0 18px rgba(238,43,47,.35); transition: transform .5s cubic-bezier(.3,1.6,.5,1); }
+.brand:hover img { transform: rotate(-8deg) scale(1.08); }
+.brand .w1 { font: 800 25px/0.9 var(--display); letter-spacing: 2px; text-transform: uppercase; }
+.brand .w2 { font: 500 9.5px/1 var(--mono); letter-spacing: 2.4px; color: var(--accent); text-transform: uppercase; margin-top: 4px; }
+nav { position: relative; display: flex; flex-wrap: wrap; flex: 1; align-items: stretch; }
+nav a { position: relative; display: flex; align-items: center; gap: 7px; padding: 0 16px; color: var(--muted); text-decoration: none;
+  font: 700 15px/1 var(--display); letter-spacing: 1.6px; text-transform: uppercase; transition: color .2s; }
+nav a i { font: 500 9px/1 var(--mono); font-style: normal; color: var(--line2); transition: color .2s; }
+nav a:hover { color: var(--text); }
+nav a:hover i { color: var(--accent); }
+nav a.on { color: var(--text); }
+nav a.on i { color: var(--accent); }
+nav .mark { position: absolute; bottom: -1px; left: 0; height: 3px; width: 40px; background: var(--accent); box-shadow: 0 0 14px var(--accent), 0 -10px 22px -4px rgba(238,43,47,.5);
+  transition: transform .45s cubic-bezier(.7,0,.2,1), width .45s cubic-bezier(.7,0,.2,1); pointer-events: none;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 6px 100%); }
+.adminbar { display: flex; gap: 10px; align-items: center; font: 500 11px var(--mono); letter-spacing: 1px; color: var(--good); text-transform: uppercase; }
+.adminbar button { padding: 4px 10px; font-size: 11px; }
+.ticker { border-top: 1px solid var(--line); background: rgba(0,0,0,.35); overflow: hidden; white-space: nowrap; font: 500 11px/1 var(--mono); letter-spacing: .6px; color: var(--muted); }
+.ticker .track { display: inline-flex; gap: 0; padding: 8px 0; animation: ticker 60s linear infinite; }
+.ticker:hover .track { animation-play-state: paused; }
+.ticker span { padding: 0 22px; text-transform: uppercase; }
+.ticker span b { color: var(--text); font-weight: 600; }
+.ticker span em { font-style: normal; }
+.ticker span { display: inline-block; }
+.ticker span::after { content: "◆"; color: var(--accent); margin-left: 44px; font-size: 8px; vertical-align: 1px; }
+@keyframes ticker { to { transform: translateX(-50%); } }
+
+footer { text-align: center; padding: 26px 18px 40px; font: 500 11px var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--line2); }
+main { padding: 22px 18px 40px; max-width: 1280px; margin: 0 auto; }
+main > * { animation: rise .6s cubic-bezier(.2,.7,.2,1) both; }
+main > *:nth-child(2) { animation-delay: .07s; } main > *:nth-child(3) { animation-delay: .14s; }
+main > *:nth-child(4) { animation-delay: .21s; } main > *:nth-child(5) { animation-delay: .28s; } main > *:nth-child(n+6) { animation-delay: .35s; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { main > *, .ticker .track { animation: none !important; } nav .mark { transition: none; } }
+
+h2 { font: 800 34px/1 var(--display); letter-spacing: 1.5px; text-transform: uppercase; margin: 0 0 8px; }
+h2::before { content: ""; display: inline-block; width: 10px; height: 24px; background: var(--accent); margin-right: 12px; vertical-align: -2px; clip-path: polygon(0 0, 100% 0, 60% 100%, 0 100%); }
+h3 { font: 700 19px/1 var(--display); letter-spacing: 1.4px; text-transform: uppercase; margin: 0; }
+
+/* cut-corner panels */
+.card, .tile { position: relative; background: linear-gradient(180deg, rgba(255,255,255,.025), transparent 40%), var(--panel);
+  border: 1px solid var(--line); border-radius: 0; padding: 16px; margin-bottom: 14px;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+.card::before, .tile::before { content: ""; position: absolute; left: 0; top: 0; width: 28px; height: 2px; background: var(--accent); }
+.card::after, .tile::after { content: ""; position: absolute; right: 0; bottom: 0; width: 2px; height: 28px; background: var(--line2); }
+input, select, button { font: inherit; color: var(--text); }
+input, select { background: var(--field); border: 1px solid var(--line2); border-radius: 0; padding: 5px 7px; min-width: 0; }
+input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+button { background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 0; padding: 8px 16px; cursor: pointer;
+  font: 700 14px/1 var(--display); letter-spacing: 1.4px; text-transform: uppercase;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px)); transition: filter .15s, transform .15s; }
+button:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+button.ghost { background: var(--line2); color: var(--text); }
+button.ghost:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr { transition: background .15s; }
+tbody tr:hover td { background: rgba(238,43,47,.07); }
+tbody tr:hover td:first-child { box-shadow: inset 3px 0 var(--accent); }
+th { color: var(--muted); font: 700 13px var(--display); letter-spacing: 1.4px; text-transform: uppercase; white-space: nowrap; }
+th.sort { cursor: pointer; user-select: none; }
+th.sort:hover { color: var(--text); }
+th.sort .arrow { opacity: .35; margin-left: 5px; font-size: 9px; }
+th.sort[aria-sort] { color: var(--text); }
+th.sort[aria-sort] .arrow { opacity: 1; color: var(--accent); }
+td.n, th.n { text-align: right; font: 500 13px var(--mono); }
+th.n { font: 700 13px var(--display); }
+.tablewrap { overflow-x: auto; }
+.muted { color: var(--muted); }
+.badge { display: inline-block; font: 500 10px/1 var(--mono); letter-spacing: .8px; text-transform: uppercase; padding: 4px 8px; border: 1px solid var(--line2); color: var(--muted); }
+.badge.done { color: var(--good); border-color: var(--good); }
+.msg { padding: 9px 12px; margin: 8px 0; border-left: 3px solid; }
+.msg.bad { background: var(--bad-bg); color: var(--bad); }
+.msg.warn { background: var(--warn-bg); color: var(--warn); }
+.msg.good { background: var(--good-bg); color: var(--good); }
+.msg.info { background: var(--panel); border-color: var(--line2); color: var(--muted); }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.spread { justify-content: space-between; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+ul.plain { margin: 4px 0; padding-left: 20px; }
+
+/* profile pictures */
+.av { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%;
+  background: var(--panel2); color: var(--muted); font-weight: 700; overflow: hidden; vertical-align: middle; }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.who .crest { width: 22px; height: 22px; flex: none; object-fit: contain; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+.who .av { flex: none; }
+.who span.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* home */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.tile { min-width: 0; overflow: hidden; color: inherit; text-decoration: none; display: block; margin: 0; padding: 14px 16px; }
+a.tile { transition: transform .2s, border-color .2s; }
+a.tile:hover { transform: translateY(-3px); border-color: var(--accent); }
+.tile .k { font: 500 10px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: 1.6px; }
+.tile .v { font: 800 30px/1.1 var(--display); letter-spacing: .5px; margin-top: 8px; text-transform: uppercase; min-width: 0; }
+.tile .v .who { max-width: 100%; }
+.tile .v .nm { font-size: clamp(18px, 2.2vw, 30px); }
+.tile .v .who { gap: 10px; } .tile .v .av { width: 30px !important; height: 30px !important; }
+.tile .s { font: 500 11px var(--mono); color: var(--muted); margin-top: 4px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.grid2 .card { margin-bottom: 0; }
+@media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
+.mini { list-style: none; margin: 10px 0 0; padding: 0; }
+.mini li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.mini li:last-child { border-bottom: 0; }
+.mini .rk { width: 26px; font: 800 20px/1 var(--display); color: var(--line2); text-align: right; }
+.mini li:first-child .rk { color: var(--accent); }
+.mini .val { margin-left: auto; font: 600 14px var(--mono); }
+.cardhead { display: flex; justify-content: space-between; align-items: baseline; }
+.cardhead a { font: 500 11px var(--mono); letter-spacing: 1px; text-transform: uppercase; text-decoration: none; }
+.cardhead a:hover { text-decoration: underline; }
+
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.82); display: flex; align-items: center; justify-content: center; padding: 18px; animation: rise .25s both; }
+.lbcard { background: var(--panel); border: 1px solid var(--accent); max-width: min(1500px, 100%); max-height: 100%; overflow: auto; padding: 14px; }
+.lbcard img { display: block; max-width: 100%; height: auto; }
+
+/* graph */
+.graphtools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 12px 0 8px; }
+.seg { display: inline-flex; gap: 2px; }
+.seg button { background: transparent; color: var(--muted); padding: 7px 14px; font-size: 14px; box-shadow: inset 0 -2px var(--line); clip-path: none; }
+.seg button:hover:not(:disabled) { color: var(--text); transform: none; filter: none; }
+.seg button.on { color: var(--text); box-shadow: inset 0 -3px var(--accent); background: linear-gradient(0deg, rgba(238,43,47,.14), transparent); }
+.graphhost { position: relative; touch-action: pan-y; }
+.graphhost svg { display: block; width: 100%; user-select: none; -webkit-user-select: none; }
+.graphhost svg * { pointer-events: none; }
+.graphhost svg rect.hit { pointer-events: all; }   /* only this catches the mouse, so lines and heads redrawn on top cannot steal it */
+.tip { position: absolute; pointer-events: none; background: #05080b; border: 1px solid var(--accent); padding: 10px 12px;
+  min-width: 210px; max-width: 280px; box-shadow: 0 10px 30px rgba(0,0,0,.6); z-index: 5; font-size: 13px; }
+.tip .t { color: var(--muted); font: 500 10px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 7px; }
+.tip .trow { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: center; padding: 6px 0 6px 8px; border-left: 3px solid var(--c); margin-top: 6px; }
+.tip .trow .tv { font: 800 24px/1 var(--display); color: var(--c); }
+.tip .trow .ts { grid-column: 1 / -1; font: 500 10px var(--mono); }
+.tip .trow:not(.first) { opacity: .85; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 4px; border: 1px solid var(--line2); border-radius: 99px; background: transparent;
+  color: var(--text); font: 600 12px var(--body); letter-spacing: 0; text-transform: none; clip-path: none; }
+.chip:hover:not(:disabled) { transform: none; filter: none; background: var(--panel2); }
+.chip.on { background: var(--panel2); }
+.chip.dim { opacity: .4; }
+.axis text { fill: var(--muted); font: 500 10px var(--mono); }
+.gridline { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 5; }
+
+/* review layout: picture on the left, form on the right */
+.review { display: grid; grid-template-columns: minmax(300px, 1.05fr) minmax(420px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .review { grid-template-columns: 1fr; } }
+.shot { position: sticky; top: 64px; }
+@media (max-width: 1000px) { .shot { position: static; } }
+.shotbox { border: 2px dashed var(--line); border-radius: 10px; min-height: 220px; overflow: auto; max-height: 78vh; }
+.shotbox.has { border-style: solid; padding: 0; }
+.shotbox .empty { text-align: center; color: var(--muted); padding: 60px 14px; }
+.shotbox.over { border-color: var(--accent); }
+.shotbox img { width: 100%; display: block; cursor: zoom-in; }
+.shotbox.zoom img { width: 220%; max-width: none; cursor: zoom-out; }
+.shotnote { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+/* scoreboard-style team tables */
+.team { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; overflow: hidden; background: var(--panel); }
+.team .head { padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-weight: 700; border-bottom: 1px solid var(--line); }
+.team.blue .head { border-left: 5px solid var(--blue); }
+.team.red .head { border-left: 5px solid var(--red); }
+.team.blue .side { color: var(--blue); } .team.red .side { color: var(--red); }
+.team table td, .team table th { padding: 4px 6px; border: 0; }
+.team input.champ { width: 118px; }
+.team input.num { width: 56px; text-align: right; }
+.team input.gold { width: 78px; text-align: right; }
+.team select { width: 100%; min-width: 130px; }
+.team .tot td { border-top: 1px solid var(--line); background: var(--bg); font-weight: 600; }
+.team .sum td { font-size: 12px; color: var(--muted); }
+.team .sum td.ok { color: var(--good); } .team .sum td.off { color: var(--bad); font-weight: 700; }
+.readas { font-size: 11px; color: var(--muted); }
+input.need { border-color: var(--bad); }
+input.off { border-color: var(--bad); background: var(--bad-bg); }
+.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -3px; margin-right: 6px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+ul.plain { margin: 4px 0; padding-left: 20px; }
+.pos { color: var(--good); } .neg { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="#home" aria-label="A.S.S. Albanian Super Server, home">
+      <img src="/logo.png" alt="" width="44" height="44">
+      <span><div class="w1">A.S.S.</div><div class="w2">Albanian Super Server</div></span>
+    </a>
+    <nav id="nav"></nav>
+    <div class="adminbar" id="adminbar"></div>
+  </div>
+  <div class="ticker" id="ticker" hidden><div class="track" id="track"></div></div>
+</header>
+<main id="view"></main>
+<footer>Two heads, ten players, one winner. · Built like a bunker.</footer>
+
+<script>
+"use strict";
+// ---------- tiny helpers ----------
+// Everything from the server is put on the page as text, never as HTML.
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return node;
+}
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, props, ...kids) {
+  const node = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid) node.append(kid);
+  return node;
+}
+const shortName = id => String(id).split("#")[0];
+const fmtDate = unix => new Date(unix * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const fmtDuration = s => s == null ? "" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+const signed = (n, d = 0) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(d);
+const view = document.getElementById("view");
+function put(node, ...kids) {
+  node.replaceChildren(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+}
+const msg = (kind, text) => el("div", { class: "msg " + kind, text });
+
+// ---------- the owner key ----------
+// Normal visitors never see a password box. The owner opens /?key=... once; the page keeps the key
+// in this browser, removes it from the address bar, and checks it with the server.
+let adminKey = "";
+let isAdmin = false;
+function storedKey() { try { return localStorage.getItem("tracker_key") || ""; } catch (e) { return ""; } }
+function storeKey(k) { try { k ? localStorage.setItem("tracker_key", k) : localStorage.removeItem("tracker_key"); } catch (e) {} }
+async function initAdmin() {
+  const params = new URLSearchParams(location.search);
+  const fromUrl = params.get("key");
+  if (params.has("key")) {
+    params.delete("key");
+    const rest = params.toString();
+    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  }
+  const candidate = fromUrl || storedKey();
+  if (!candidate) return;
+  try {
+    const res = await fetch("/api/auth", { method: "POST", headers: { Authorization: "Bearer " + candidate } });
+    if (res.ok) { adminKey = candidate; isAdmin = true; storeKey(candidate); }
+    else if (res.status === 401) storeKey("");
+  } catch (e) { /* offline: stay a normal viewer */ }
+}
+function renderAdminBar() {
+  put(document.getElementById("adminbar"), isAdmin ? [el("span", { text: "● Admin" }),
+    el("button", { class: "ghost", onclick: () => { storeKey(""); location.reload(); } }, "Sign out")] : null);
+}
+
+async function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (adminKey) headers["Authorization"] = "Bearer " + adminKey;
+  const res = await fetch(path, Object.assign({}, options, { headers }));
+  let body = null;
+  try { body = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    const why = res.status === 401 ? "That key was not accepted. Open the owner link again." : (body && body.error) || ("Request failed (" + res.status + ")");
+    throw new Error(why);
+  }
+  return body;
+}
+async function apiBlob(path) {
+  const res = await fetch(path, { headers: adminKey ? { Authorization: "Bearer " + adminKey } : {} });
+  if (!res.ok) throw new Error("Request failed (" + res.status + ")");
+  return await res.blob();
+}
+
+// ---------- players and pictures ----------
+let cards = {};            // id -> {id, riot_id, avatar_url}
+let cardByName = {};       // riot_id -> card
+async function loadPlayers() {
+  const list = await api("/api/players");
+  cards = Object.fromEntries(list.map(c => [c.id, c]));
+  cardByName = Object.fromEntries(list.map(c => [c.riot_id, c]));
+}
+function hueFor(id) { return Math.round((Number(id) * 137.508) % 360); }
+function colorFor(id) { return "hsl(" + hueFor(id) + " 72% 62%)"; }
+function avatar(card, size, fallbackName) {
+  const name = card ? shortName(card.riot_id) : shortName(fallbackName || "?");
+  const box = el("span", { class: "av", style: "width:" + size + "px;height:" + size + "px;font-size:" + Math.round(size * 0.45) + "px", text: name.slice(0, 1).toUpperCase() });
+  if (card && card.avatar_url) {
+    const img = el("img", { src: card.avatar_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    img.addEventListener("error", () => img.remove());
+    box.append(img);
+  }
+  return box;
+}
+// ranked mini-crest for the MMR a player started at (400 per tier, 100 per division; 2800+ is apex)
+const TIERS = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond"];
+const DIVS = ["IV", "III", "II", "I"];
+function tierFor(mmr) {
+  if (mmr === null || mmr === undefined) return null;
+  if (mmr >= 2800) return { tier: "master", label: "Master+" };
+  const m = Math.max(0, mmr), t = Math.min(6, Math.floor(m / 400));
+  return { tier: TIERS[t], label: TIERS[t][0].toUpperCase() + TIERS[t].slice(1) + " " + DIVS[Math.min(3, Math.floor((m - t * 400) / 100))] };
+}
+function crest(card, size) {
+  const t = card ? tierFor(card.seed_mmr) : null;
+  if (!t) return null;
+  const img = el("img", { class: "crest", src: "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/" + t.tier + ".png",
+    alt: t.label, title: "Started at " + t.label + " (" + card.seed_mmr + " MMR)", loading: "lazy", referrerpolicy: "no-referrer" });
+  if (size) { img.style.width = size + "px"; img.style.height = size + "px"; }
+  img.addEventListener("error", () => img.remove());
+  return img;
+}
+function who(riotId) {
+  const card = cardByName[riotId];
+  return el("span", { class: "who", title: riotId }, avatar(card, 24, riotId), el("span", { class: "nm", text: shortName(riotId) }), crest(card));
+}
+
+// ---------- champion suggestions (admin review page only; typing any name still works) ----------
+const champList = el("datalist", { id: "champs" });
+document.body.append(champList);
+let champsLoaded = false;
+async function loadChampions() {
+  if (champsLoaded) return; champsLoaded = true;
+  try {
+    const versions = await (await fetch("https://ddragon.leagueoflegends.com/api/versions.json")).json();
+    const data = await (await fetch("https://ddragon.leagueoflegends.com/cdn/" + versions[0] + "/data/en_US/champion.json")).json();
+    for (const c of Object.values(data.data)) champList.append(el("option", { value: c.name }));
+  } catch (e) { /* offline: free typing only */ }
+}
+
+// ---------- sortable tables ----------
+// columns: {label, num, get(row) -> sortable value, show(row) -> node or text, cls(row)}
+function sortableTable(columns, rows, initial) {
+  const state = { col: initial.col, desc: initial.desc };
+  const wrap = el("div", { class: "tablewrap" });
+  function draw() {
+    const col = columns[state.col];
+    const dir = state.desc ? -1 : 1;
+    const sorted = rows.slice().sort((a, b) => {
+      const x = col.get(a), y = col.get(b);
+      if (x === null || x === undefined) return (y === null || y === undefined) ? 0 : 1;   // empty values always last
+      if (y === null || y === undefined) return -1;
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir;
+    });
+    const head = el("tr", {}, columns.map((c, i) => el("th", {
+      class: "sort" + (c.num ? " n" : ""), "aria-sort": i === state.col ? (state.desc ? "descending" : "ascending") : null, tabindex: 0, role: "button",
+      onclick: () => { if (state.col === i) state.desc = !state.desc; else { state.col = i; state.desc = !!c.num && !c.asc; } draw(); },
+      onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.target.click(); } },
+    }, c.label, el("span", { class: "arrow", text: i === state.col ? (state.desc ? "▼" : "▲") : "⇅" }))));
+    wrap.replaceChildren(el("table", {}, el("thead", {}, head), el("tbody", {}, sorted.map(r => el("tr", {}, columns.map(c => {
+      const shown = c.show ? c.show(r) : c.get(r);
+      return el("td", { class: (c.num ? "n " : "") + (c.cls ? c.cls(r) : "") }, shown === null || shown === undefined ? "—" : shown);
+    }))))));
+  }
+  draw();
+  return wrap;
+}
+
+// ---------- navigation ----------
+const TABS = [["home", "Home"], ["standings", "Standings"], ["performance", "Performance"], ["mvp", "MVP"], ["vsseed", "Vs seed"], ["games", "Games"]];
+let navCurrent = "home";
+function placeMark() {
+  const nav = document.getElementById("nav"), on = nav.querySelector("a.on"), mark = nav.querySelector(".mark");
+  if (!on || !mark) return;
+  mark.style.width = on.offsetWidth + "px";
+  mark.style.transform = "translateX(" + on.offsetLeft + "px)";
+}
+function renderNav(current) {
+  navCurrent = current;
+  const nav = document.getElementById("nav");
+  const had = nav.querySelector(".mark");          // keep the marker element so it glides between tabs
+  const mark = had || el("span", { class: "mark" });
+  nav.replaceChildren(...TABS.map(([id, label], i) => el("a", { href: "#" + id, class: id === current ? "on" : "" }, el("i", { text: String(i + 1).padStart(2, "0") }), label)), mark);
+  if (!had) { mark.style.transition = "none"; placeMark(); mark.offsetWidth; mark.style.transition = ""; } else placeMark();
+}
+window.addEventListener("resize", placeMark);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeMark);
+// results ticker under the nav. One set of items is repeated until it is wider than the screen, then the
+// whole strip is doubled so sliding it half way looks like an endless loop, even with only a few games.
+let tickerItems = [];
+function fillTicker() {
+  const track = document.getElementById("track"), box = document.getElementById("ticker");
+  if (!tickerItems.length) return;
+  track.style.animation = "none";
+  track.replaceChildren(...tickerItems.map(n => n.cloneNode(true)));
+  const one = track.scrollWidth || 1;
+  const reps = Math.max(1, Math.ceil((box.clientWidth + 40) / one));
+  const set = [];
+  for (let i = 0; i < reps; i++) tickerItems.forEach(n => set.push(n.cloneNode(true)));
+  track.replaceChildren(...set, ...set.map(n => n.cloneNode(true)));
+  track.style.animation = "";
+  track.style.animationDuration = Math.max(20, (track.scrollWidth / 2) / 45) + "s";   // about 45px a second
+}
+async function loadTicker() {
+  try {
+    const all = await api("/api/games"), total = all.length, games = all.slice(0, 12);
+    if (!games.length) return;
+    tickerItems = games.map((g, i) => el("span", {}, el("b", { text: "G" + (total - i) }), " ", el("em", { style: "color:" + (g.winning_team === "Blue" ? "var(--blue)" : "var(--red)"), text: g.winning_team + " side won" }), " · " + (fmtDuration(g.duration_seconds) || "—") + " · " + fmtDate(g.played_at)));
+    document.getElementById("ticker").hidden = false;
+    fillTicker();
+    let t = null; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(fillTicker, 250); });
+  } catch (e) {}
+}
+async function route() {
+  const hash = location.hash.slice(1) || "home";
+  const [page, arg] = hash.split("/");
+  renderNav(page === "review" ? "games" : page);
+  put(view, el("p", { class: "muted" }, el("span", { class: "spinner" }), "Opening the bunker…"));
+  window.scrollTo(0, 0);
+  try {
+    if (page === "review") await renderReview(decodeURIComponent(arg || ""));
+    else if (page === "standings") await renderBoard("standings");
+    else if (page === "performance") await renderBoard("performance");
+    else if (page === "mvp") await renderBoard("mvp");
+    else if (page === "vsseed") await renderBoard("vs_seed");
+    else if (page === "games") await renderGames();
+    else await renderHome();
+  } catch (e) {
+    put(view, msg("bad", e.message));
+  }
+}
+window.addEventListener("hashchange", route);
+
+// ---------- the boards: one definition used by the home cards and the full pages ----------
+const BOARDS = {
+  standings: {
+    title: "Standings", hash: "standings",
+    about: "Win rate, nudged by games played, so a lucky 2–0 cannot beat a steady season. Players need 5 games to be ranked.",
+    rows: d => [...d.standings.ranked.map(p => Object.assign({ eligible: true }, p)), ...d.standings.provisional.map(p => Object.assign({ eligible: false }, p))]
+      .map((p, i) => Object.assign(p, { rank: p.eligible ? i + 1 : null })),
+    empty: "No games played yet.",
+    mini: p => (p.eligible ? p.score.toFixed(1) : p.score.toFixed(1) + " *"),
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p.rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Record", num: true, get: p => p.wins - p.losses, show: p => p.wins + "–" + p.losses },
+      { label: "Games", num: true, get: p => p.games },
+      { label: "Win %", num: true, get: p => p.games ? p.wins / p.games : null, show: p => p.games ? Math.round(100 * p.wins / p.games) + "%" : null },
+      { label: "Score", num: true, get: p => p.score, show: p => p.score.toFixed(1) },
+      { label: "Status", asc: true, get: p => p.eligible ? "Ranked" : "Provisional", show: p => el("span", { class: "badge" + (p.eligible ? " done" : ""), text: p.eligible ? "Ranked" : "Provisional" }) },
+    ],
+    initial: { col: 5, desc: true },
+  },
+  performance: {
+    title: "Performance", hash: "performance",
+    about: "KDA, kill participation and gold per minute compared with the average player in the same role. 100 is the role average. Only games with entered stats count.",
+    rows: d => d.boards.performance,
+    empty: "No games with stats yet.",
+    mini: p => p.score.toFixed(1),
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Games", num: true, get: p => p.games },
+      { label: "Score", num: true, get: p => p.score, show: p => p.score.toFixed(1) },
+      { label: "KDA", num: true, get: p => p.kda, show: p => p.kda.toFixed(2) },
+      { label: "Kill part.", num: true, get: p => p.kill_participation, show: p => Math.round(p.kill_participation * 100) + "%" },
+      { label: "Gold/min", num: true, get: p => p.gold_per_minute, show: p => Math.round(p.gold_per_minute) },
+    ],
+    initial: { col: 3, desc: true },
+  },
+  mvp: {
+    title: "MVP votes", hash: "mvp",
+    about: "MVP votes cast through the bot.",
+    rows: d => d.boards.mvp,
+    empty: "No MVP votes yet.",
+    mini: p => p.votes + (p.votes === 1 ? " vote" : " votes"),
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Votes", num: true, get: p => p.votes },
+    ],
+    initial: { col: 2, desc: true },
+  },
+  vs_seed: {
+    title: "Vs seed", hash: "vsseed",
+    about: "MMR change compared with what the whole group gained after the same number of games, so it is fair to players who started high or low.",
+    rows: d => d.boards.vs_seed,
+    empty: "No imported games yet.",
+    mini: p => signed(p.vs_seed),
+    miniCls: p => p.vs_seed >= 0 ? "pos" : "neg",
+    columns: [
+      { label: "#", num: true, asc: true, get: p => p._rank },
+      { label: "Player", asc: true, get: p => shortName(p.riot_id), show: p => who(p.riot_id) },
+      { label: "Games", num: true, get: p => p.games },
+      { label: "Start MMR", num: true, get: p => p.seed },
+      { label: "Now", num: true, get: p => p.current },
+      { label: "Gain", num: true, get: p => p.gain, show: p => signed(p.gain) },
+      { label: "Group avg", num: true, get: p => p.expected_gain, show: p => signed(p.expected_gain) },
+      { label: "Vs seed", num: true, get: p => p.vs_seed, show: p => signed(p.vs_seed), cls: p => p.vs_seed >= 0 ? "pos" : "neg" },
+    ],
+    initial: { col: 7, desc: true },
+  },
+};
+function boardRows(def, data) {
+  const rows = def.rows(data);
+  rows.forEach((r, i) => { if (r._rank === undefined) r._rank = i + 1; });   // the server sends them best first
+  return rows;
+}
+async function loadBoardData() {
+  const [standings, boards] = await Promise.all([api("/api/standings"), api("/api/boards")]);
+  return { standings, boards };
+}
+async function renderBoard(kind) {
+  const def = BOARDS[kind];
+  const [data] = await Promise.all([loadBoardData(), loadPlayers()]);
+  const rows = boardRows(def, data);
+  put(view, el("h2", { text: def.title }), el("p", { class: "muted", text: def.about }),
+    kind !== "standings" && data.boards.notes.length ? el("div", {}, data.boards.notes.map(n => msg("warn", n))) : null,
+    rows.length ? el("div", { class: "card" }, sortableTable(def.columns, rows, def.initial)) : msg("info", def.empty));
+}
+
+// ---------- the big graph ----------
+const METRICS = {
+  score:       { tab: "Season score", fmt: v => v.toFixed(1), hint: "Standings score after each game" },
+  mmr:         { tab: "MMR", fmt: v => String(Math.round(v)), hint: "Bot MMR after each game" },
+  vs_seed:     { tab: "Vs seed", fmt: v => signed(v, 0), hint: "MMR gained compared with the group average" },
+  performance: { tab: "Performance", fmt: v => v.toFixed(1), hint: "Running average of game scores, 100 = role average" },
+};
+function niceTicks(lo, hi, want) {
+  const span = hi - lo || 1, raw = span / want, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}
+// a smooth line through the points that never overshoots (monotone cubic)
+function smoothPath(p) {
+  const n = p.length;
+  if (n === 1) return "M" + p[0][0] + "," + p[0][1];
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = p[i + 1][0] - p[i][0]; m[i] = (p[i + 1][1] - p[i][1]) / dx[i]; }
+  const t = new Array(n);
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = "M" + p[0][0] + "," + p[0][1];
+  for (let i = 0; i < n - 1; i++) {
+    const c = dx[i] / 3;
+    d += " C" + (p[i][0] + c) + "," + (p[i][1] + t[i] * c) + " " + (p[i + 1][0] - c) + "," + (p[i + 1][1] - t[i + 1] * c) + " " + p[i + 1][0] + "," + p[i + 1][1];
+  }
+  return d;
+}
+
+function buildGraph(H) {
+  const ui = { metric: "score", mode: "value", pinned: new Set(), hover: null };
+  const root = el("div");
+  const tabs = el("div", { class: "seg", role: "tablist" });
+  const modes = el("div", { class: "seg" });
+  const host = el("div", { class: "graphhost" });
+  const legend = el("div", { class: "legend" });
+  const hint = el("div", { class: "muted", style: "font-size:12px;margin-top:6px" });
+  let tip = null, hoverBits = null, parts = null;
+
+  const setMetric = k => { ui.metric = k; ui.pinned.clear(); ui.hover = null; drawAll(); };
+  const setMode = k => { ui.mode = k; ui.hover = null; drawAll(); };
+  function drawControls() {
+    put(tabs, Object.entries(METRICS).map(([k, m]) => el("button", { class: ui.metric === k ? "on" : "", onclick: () => setMetric(k), title: m.hint, text: m.tab })));
+    put(modes, [["value", "Value"], ["rank", "Rank"]].map(([k, label]) => el("button", { class: ui.mode === k ? "on" : "", onclick: () => setMode(k), text: label })));
+  }
+
+  function drawAll() { drawControls(); drawChart(); }
+
+  function drawChart() {
+    const metric = METRICS[ui.metric];
+    const list = H.metrics[ui.metric];
+    const T = H.games.length;
+    put(hint, metric.hint + ". Every game moves the lines, so players who sat out stay flat.");
+    if (T === 0 || list.length === 0) {
+      put(host, el("div", { class: "msg info", text: T === 0 ? "No games yet. The graph appears after the first game." : "No " + metric.tab + " data yet." }));
+      put(legend);
+      return;
+    }
+    const W = Math.max(host.clientWidth || 900, 320), narrow = W < 560, Ht = narrow ? 340 : 460;
+    const M = { l: narrow ? 40 : 52, r: 30, t: 14, b: 30 };
+    const pw = W - M.l - M.r, ph = Ht - M.t - M.b;
+    const N = list.length;
+    const x = i => M.l + (T === 0 ? 0 : (i / T) * pw);
+
+    // ranks per game (1 = best); ties are split by player id so lines never share a slot
+    const ranks = list.map(() => new Array(T + 1));
+    for (let i = 0; i <= T; i++) {
+      list.map((s, k) => k).sort((a, b) => list[b].values[i] - list[a].values[i] || list[a].player_id - list[b].player_id)
+        .forEach((k, pos) => { ranks[k][i] = pos + 1; });
+    }
+    const avg = Array.from({ length: T + 1 }, (_, i) => list.reduce((a, s) => a + s.values[i], 0) / N);
+    let y, ticks, fmtTick;
+    if (ui.mode === "rank") {
+      y = r => M.t + ((r - 0.5) / N) * ph;
+      ticks = [1]; for (let r = 5; r < N; r += 5) ticks.push(r); if (N > 1) ticks.push(N);
+      fmtTick = r => "#" + r;
+    } else {
+      let lo = Infinity, hi = -Infinity;
+      for (const s of list) for (const v of s.values) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+      const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+      y = v => M.t + (1 - (v - lo) / (hi - lo)) * ph;
+      ticks = niceTicks(lo, hi, narrow ? 4 : 6);
+      fmtTick = v => metric.fmt(v);
+    }
+    const yAt = (k, i) => ui.mode === "rank" ? y(ranks[k][i]) : y(list[k].values[i]);
+
+    const root2 = svg("svg", { viewBox: "0 0 " + W + " " + Ht, width: W, height: Ht, role: "img", "aria-label": "Everyone's " + metric.tab + " over the season" });
+    const defs = svg("defs");
+    root2.append(defs);
+    // grid + axes
+    const axis = svg("g", { class: "axis" });
+    for (const t of ticks) {
+      const yy = y(t);
+      axis.append(svg("line", { class: "gridline", x1: M.l, x2: W - M.r, y1: yy, y2: yy }), svg("text", { x: M.l - 8, y: yy + 4, "text-anchor": "end", text: fmtTick(t) }));
+    }
+    const every = Math.max(1, Math.ceil(T / (narrow ? 6 : 12)));
+    for (let i = 0; i <= T; i += every) axis.append(svg("text", { x: x(i), y: Ht - 8, "text-anchor": "middle", text: i === 0 ? "Start" : "G" + i }));
+    root2.append(axis);
+    // group average (value mode only)
+    if (ui.mode === "value") root2.append(svg("path", { d: smoothPath(avg.map((v, i) => [x(i), y(v)])), fill: "none", stroke: "#ee2b2f", "stroke-width": 1.5, "stroke-dasharray": "2 6", "stroke-linecap": "round", opacity: .8 }));
+
+    const paths = [], heads = [];
+    const order = list.map((s, k) => k);
+    order.forEach(k => {
+      const s = list[k];
+      const pts = s.values.map((_, i) => [x(i), yAt(k, i)]);
+      const path = svg("path", { d: smoothPath(pts), fill: "none", stroke: colorFor(s.player_id), "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" });
+      paths[k] = path; root2.append(path);
+    });
+    const R = narrow ? 9 : 11;
+    order.forEach(k => {
+      const s = list[k], card = cards[s.player_id], cx = x(T), cy = yAt(k, T);
+      const clipId = "clip-" + ui.metric + "-" + s.player_id;
+      defs.append(svg("clipPath", { id: clipId }, svg("circle", { cx, cy, r: R })));
+      const g = svg("g", { "data-pid": s.player_id });
+      g.append(svg("circle", { cx, cy, r: R, fill: "#1a202b" }),
+        svg("text", { x: cx, y: cy + 4, "text-anchor": "middle", "font-size": R, "font-weight": 700, fill: "#8b94a7", text: shortName(card ? card.riot_id : "?").slice(0, 1).toUpperCase() }));
+      if (card && card.avatar_url) {
+        const img = svg("image", { href: card.avatar_url, x: cx - R, y: cy - R, width: R * 2, height: R * 2, "clip-path": "url(#" + clipId + ")", preserveAspectRatio: "xMidYMid slice", referrerpolicy: "no-referrer" });
+        img.addEventListener("error", () => img.remove());
+        g.append(img);
+      }
+      g.append(svg("circle", { cx, cy, r: R, fill: "none", stroke: colorFor(s.player_id), "stroke-width": 2 }));
+      heads[k] = g; root2.append(g);
+    });
+    // hover helpers
+    const cross = svg("line", { y1: M.t, y2: M.t + ph, stroke: "#8b94a7", "stroke-width": 1, "stroke-dasharray": "3 4", opacity: 0, "pointer-events": "none" });
+    const dot = svg("circle", { r: 5, fill: "#0c0f14", "stroke-width": 2.5, opacity: 0, "pointer-events": "none" });
+    root2.append(cross, dot);
+    hoverBits = { paths, heads, cross, dot, list, order };
+    parts = { x, yAt, T, M, W, Ht, ranks, metric, N };
+
+    const hit = svg("rect", { class: "hit", x: 0, y: 0, width: W, height: Ht, fill: "transparent" });   // covers the whole chart, heads included
+    const move = e => {
+      const r = root2.getBoundingClientRect();
+      const px = (e.clientX - r.left) * (W / r.width), py = (e.clientY - r.top) * (Ht / r.height);
+      const i = Math.max(0, Math.min(T, Math.round(((px - M.l) / pw) * T)));
+      const dist = list.map((s, k) => [k, Math.abs(yAt(k, i) - py)]).sort((a, b) => a[1] - b[1]);
+      const best = dist[0][0];
+      // every line within a few pixels of the cursor counts, so lines stacked on top of each other are all reachable
+      const near = dist.filter(([, d], n) => n === 0 || d <= 12).map(([k]) => k);
+      ui.hover = { k: best, near, i, mx: e.clientX - r.left, my: e.clientY - r.top, width: r.width };
+      applyStyles(); showTip();
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerdown", move);
+    hit.addEventListener("pointerleave", () => { ui.hover = null; applyStyles(); showTip(); });
+    root2.append(hit);
+
+    tip = el("div", { class: "tip", style: "display:none" });
+    put(host, root2, tip);
+    drawLegend();
+    applyStyles();
+  }
+
+  function focusSet() {
+    const f = new Set(ui.pinned);
+    if (ui.hover) ui.hover.near.forEach(k => f.add(hoverBits.list[k].player_id));
+    if (ui.legendHover) f.add(ui.legendHover);
+    return f;
+  }
+  function applyStyles() {
+    if (!hoverBits) return;
+    const f = focusSet(), anyFocus = f.size > 0;
+    hoverBits.list.forEach((s, k) => {
+      const on = f.has(s.player_id);
+      hoverBits.paths[k].setAttribute("stroke-width", on ? 3.6 : 2);
+      hoverBits.paths[k].setAttribute("opacity", anyFocus ? (on ? 1 : 0.14) : 0.75);
+      hoverBits.heads[k].setAttribute("opacity", anyFocus ? (on ? 1 : 0.3) : 1);
+      if (on) { hoverBits.paths[k].parentNode.append(hoverBits.paths[k]); }
+    });
+    // keep heads above lines
+    hoverBits.list.forEach((s, k) => { if (f.has(s.player_id)) hoverBits.heads[k].parentNode.append(hoverBits.heads[k]); });
+    const { cross, dot } = hoverBits;
+    if (ui.hover) {
+      const k = ui.hover.k, i = ui.hover.i, cx = parts.x(i);
+      cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("opacity", 0.6);
+      dot.setAttribute("cx", cx); dot.setAttribute("cy", parts.yAt(k, i)); dot.setAttribute("stroke", colorFor(hoverBits.list[k].player_id)); dot.setAttribute("opacity", 1);
+      hoverBits.paths[k].parentNode.append(cross, dot);
+    } else { cross.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); }
+    legend.querySelectorAll(".chip").forEach(c => {
+      const pid = Number(c.dataset.pid);
+      c.classList.toggle("on", ui.pinned.has(pid));
+      c.classList.toggle("dim", anyFocus && !f.has(pid));
+    });
+  }
+  function showTip() {
+    if (!ui.hover) { tip.style.display = "none"; return; }
+    const { i } = ui.hover, metric = parts.metric;
+    const game = i > 0 ? H.games[i - 1] : null;
+    // the lines under the cursor first (closest first), then any pinned lines
+    const ks = [...ui.hover.near];
+    hoverBits.list.forEach((s, k) => { if (ui.pinned.has(s.player_id) && !ks.includes(k)) ks.push(k); });
+    const shown = ks.slice(0, 7);
+    const dp = ui.metric === "mmr" || ui.metric === "vs_seed" ? 0 : 1;
+    const rowFor = (k, n) => {
+      const s = hoverBits.list[k], card = cards[s.player_id], v = s.values[i];
+      const played = game ? game.player_ids.includes(s.player_id) : false, delta = i > 0 ? v - s.values[i - 1] : null;
+      return el("div", { class: "trow" + (n === 0 ? " first" : ""), style: "--c:" + colorFor(s.player_id) },
+        el("div", { class: "who" }, avatar(card, 22, "?"), el("b", { class: "nm", text: card ? shortName(card.riot_id) : "Player " + s.player_id }), crest(card, 18)),
+        el("div", { class: "tv", text: ui.mode === "rank" ? "#" + parts.ranks[k][i] : metric.fmt(v) }),
+        el("div", { class: "ts muted", text: (ui.mode === "rank" ? metric.tab + " " + metric.fmt(v) : "#" + parts.ranks[k][i] + " of " + parts.N) +
+          (game ? " · " + (played ? (delta === 0 ? "played, no change" : "played " + signed(delta, dp)) : "sat out") : "") }));
+    };
+    put(tip, el("div", { class: "t", text: game ? "After game " + i + " · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" : "Start of the season" }),
+      shown.map(rowFor), ks.length > shown.length ? el("div", { class: "muted", style: "font-size:11px;margin-top:4px", text: "+" + (ks.length - shown.length) + " more under the cursor" }) : null);
+    tip.style.display = "block";
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = ui.hover.mx + 16; if (left + tw > ui.hover.width - 4) left = ui.hover.mx - tw - 16;
+    tip.style.left = Math.max(4, left) + "px";
+    tip.style.top = Math.max(4, Math.min(ui.hover.my - th / 2, parts.Ht - th - 4)) + "px";
+  }
+  function drawLegend() {
+    const list = H.metrics[ui.metric].slice().sort((a, b) => b.values[b.values.length - 1] - a.values[a.values.length - 1]);
+    put(legend, list.map(s => {
+      const card = cards[s.player_id];
+      const chip = el("button", { class: "chip", "data-pid": s.player_id, style: "border-color:" + colorFor(s.player_id), title: "Click to pin this line",
+        onclick: () => { ui.pinned.has(s.player_id) ? ui.pinned.delete(s.player_id) : ui.pinned.add(s.player_id); applyStyles(); },
+        onpointerenter: () => { ui.legendHover = s.player_id; applyStyles(); },
+        onpointerleave: () => { ui.legendHover = null; applyStyles(); },
+      }, avatar(card, 20, "?"), shortName(card ? card.riot_id : "?"));
+      return chip;
+    }), ui.pinned.size ? el("button", { class: "ghost", style: "padding:3px 10px", onclick: () => { ui.pinned.clear(); applyStyles(); } }, "Clear") : null);
+    applyStyles();
+  }
+
+  put(root, el("div", { class: "graphtools" }, tabs, modes), host, hint, legend);
+  // draw once the element is in the page so it can measure its width
+  let lastW = 0;
+  new ResizeObserver(() => { const w = host.clientWidth; if (w && w !== lastW) { lastW = w; drawAll(); } }).observe(host);
+  drawControls();
+  return root;
+}
+
+// ---------- home ----------
+function tile(k, v, s, href) {
+  const body = [el("div", { class: "k", text: k }), el("div", { class: "v" }, v), s ? el("div", { class: "s", text: s }) : null];
+  return href ? el("a", { class: "tile", href }, body) : el("div", { class: "tile" }, body);
+}
+function miniBoard(def, data) {
+  const rows = boardRows(def, data).slice(0, 5);
+  return el("div", { class: "card" },
+    el("div", { class: "cardhead" }, el("h3", { text: def.title }), el("a", { href: "#" + def.hash }, "View all →")),
+    rows.length ? el("ul", { class: "mini" }, rows.map((p, i) => el("li", {},
+      el("span", { class: "rk", text: p.rank !== undefined && p.rank !== null ? p.rank : (p.eligible === false ? "–" : i + 1) }), who(p.riot_id),
+      el("span", { class: "val " + (def.miniCls ? def.miniCls(p) : ""), text: def.mini(p) })))) : el("p", { class: "muted", text: def.empty }));
+}
+async function renderHome() {
+  const [data, history, games] = await Promise.all([loadBoardData(), api("/api/history"), api("/api/games"), loadPlayers()]);
+  const lead = (data.standings.ranked[0] || null), topPerf = data.boards.performance[0], topMvp = data.boards.mvp[0], topSeed = data.boards.vs_seed[0];
+  const withStats = games.filter(g => g.has_stats).length;
+  const tiles = el("div", { class: "tiles" },
+    tile("Games played", games.length, withStats + " with stats", "#games"),
+    tile("Players", history.players.length, null, "#standings"),
+    tile("Standings leader", lead ? who(lead.riot_id) : "—", lead ? lead.score.toFixed(1) + " pts · " + lead.wins + "–" + lead.losses : "Needs 5 games", "#standings"),
+    tile("Top performer", topPerf ? who(topPerf.riot_id) : "—", topPerf ? topPerf.score.toFixed(1) + " (100 = average)" : "No stats yet", "#performance"),
+    tile("MVP leader", topMvp && topMvp.votes > 0 ? who(topMvp.riot_id) : "—", topMvp && topMvp.votes > 0 ? topMvp.votes + " votes" : "No votes yet", "#mvp"),
+    tile("Best vs seed", topSeed ? who(topSeed.riot_id) : "—", topSeed ? signed(topSeed.vs_seed) + " vs group" : "No MMR data yet", "#vsseed"));
+  const recent = games.slice(0, 6);
+  put(view, tiles,
+    el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Season so far" })), buildGraph(history)),
+    el("div", { class: "grid2" }, miniBoard(BOARDS.standings, data), miniBoard(BOARDS.performance, data), miniBoard(BOARDS.mvp, data), miniBoard(BOARDS.vs_seed, data)),
+    el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Recent games" }), el("a", { href: "#games" }, "All games →")),
+      recent.length ? el("ul", { class: "mini" }, recent.map(g => el("li", {}, el("span", { class: "muted", text: fmtDate(g.played_at) }),
+        el("span", { text: g.winning_team + " won" }), el("span", { class: "val muted", text: fmtDuration(g.duration_seconds) })))) : el("p", { class: "muted", text: "No games yet. Even the bunkers are empty." })));
+}
+
+// ---------- screenshot lightbox (anyone can open it) ----------
+function openShot(game) {
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const img = el("img", { src: "/api/games/" + encodeURIComponent(game.bot_game_id) + "/screenshot?v=" + game.screenshot_version, alt: "Post-game screenshot" });
+  const overlay = el("div", { class: "lightbox", onclick: e => { if (e.target === overlay) close(); } },
+    el("div", { class: "lbcard" }, el("div", { class: "row spread", style: "margin-bottom:8px" },
+      el("h3", { text: "Game · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" }), el("button", { class: "ghost", onclick: close }, "Close")), img));
+  document.addEventListener("keydown", onKey);
+  document.body.append(overlay);
+}
+
+// ---------- games ----------
+async function renderGames() {
+  const games = await api("/api/games");
+  const out = el("div", { class: "msg info", style: "display:none" });
+  const importBtn = isAdmin ? el("button", { class: "ghost", onclick: async () => {
+    importBtn.disabled = true; out.style.display = "";
+    out.replaceChildren(el("span", { class: "spinner" }), "Asking the bot for games…");
+    try {
+      const r = await api("/api/import", { method: "POST" });
+      put(out, r.imported + " imported, " + r.already_there + " already there, " + r.skipped + " skipped.",
+        r.lines.some(l => l.startsWith("SKIPPED")) ? el("ul", { class: "plain" }, r.lines.filter(l => l.startsWith("SKIPPED")).map(l => el("li", { text: l }))) : null);
+      if (r.imported) setTimeout(route, 1200);
+    } catch (e) { out.replaceChildren(e.message); }
+    importBtn.disabled = false;
+  } }, "Import new games from the bot") : null;
+  const total = games.length;
+  const rows = games.map((g, i) => Object.assign({ n: total - i }, g));
+  const columns = [
+    { label: "#", num: true, asc: true, get: g => g.n },
+    { label: "When", num: true, asc: true, get: g => g.played_at, show: g => fmtDate(g.played_at) },
+    { label: "Winner", asc: true, get: g => g.winning_team, show: g => el("span", { style: "color:" + (g.winning_team === "Blue" ? "var(--blue)" : "var(--red)"), text: g.winning_team }) },
+    { label: "Length", num: true, get: g => g.duration_seconds, show: g => fmtDuration(g.duration_seconds) || null },
+    { label: "Stats", asc: true, get: g => g.has_stats ? "entered" : "missing", show: g => el("span", { class: "badge" + (g.has_stats ? " done" : ""), text: g.has_stats ? "entered" : "missing" }) },
+  ];
+  columns.push({ label: "Screenshot", asc: true, get: g => g.screenshot_version ? 1 : 0,
+    show: g => g.screenshot_version ? el("a", { href: "#", onclick: e => { e.preventDefault(); openShot(g); } }, "View") : el("span", { class: "muted", text: "—" }) });
+  if (isAdmin) columns.push({ label: "", get: () => null, show: g => el("a", { href: "#review/" + encodeURIComponent(g.bot_game_id) }, g.has_stats ? "Edit stats" : "Add stats") });
+  put(view, el("div", { class: "row spread" }, el("h2", { text: "Games" }), importBtn), out,
+    games.length === 0 ? msg("info", isAdmin ? "No games yet. Import them from the bot." : "No games yet. Even the bunkers are empty.") :
+    el("div", { class: "card" }, sortableTable(columns, rows, { col: 1, desc: true })));
+}
+
+// ---------- reviewing one game ----------
+const KEYS = ["kills", "deaths", "assists", "gold"];
+async function renderReview(gameId) {
+  if (!isAdmin) { put(view, msg("info", "This page is only for the tracker owner.")); return; }
+  loadChampions();
+  const [roster, games] = await Promise.all([api("/api/games/" + encodeURIComponent(gameId) + "/roster"), api("/api/games")]);
+  const game = games.find(g => g.bot_game_id === gameId) || {};
+  const sideOf = Object.fromEntries(roster.map(r => [r.player_id, r.team]));
+  const byId = Object.fromEntries(roster.map(r => [r.player_id, r]));
+
+  // the model: two scoreboard teams of five rows, plus the typed header totals
+  const blankRow = () => ({ player_id: null, champion: "", kills: "", deaths: "", assists: "", gold: "", screen_name: "" });
+  const model = { duration: fmtDuration(game.duration_seconds), rows: Array.from({ length: 10 }, blankRow), totals: [{}, {}] };
+  let notes = [], readerChecks = [], imageUrl = null, saved = false;
+
+  const shotBox = el("div", { class: "shotbox" });
+  const status = el("div");
+  const formHost = el("div");
+  const fileInput = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", style: "display:none", onchange: () => fileInput.files[0] && takeImage(fileInput.files[0]) });
+
+  function showEmptyShot() {
+    shotBox.classList.remove("has", "zoom");
+    shotBox.replaceChildren(el("div", { class: "empty" }, el("p", { text: "Drop the post-game screenshot here, paste it (Ctrl+V), or" }),
+      el("button", { onclick: () => fileInput.click() }, "Choose a file")));
+  }
+  function showShot() {
+    shotBox.classList.add("has");
+    shotBox.classList.remove("zoom");
+    const img = el("img", { src: imageUrl, alt: "post-game screenshot", title: "Click to zoom in or out" });
+    // zoom toward the spot that was clicked, and keep it scrollable from the left edge
+    img.addEventListener("click", e => {
+      const rect = img.getBoundingClientRect();
+      const fx = (e.clientX - rect.left) / rect.width, fy = (e.clientY - rect.top) / rect.height;
+      const zooming = !shotBox.classList.contains("zoom");
+      shotBox.classList.toggle("zoom", zooming);
+      if (zooming) {
+        shotBox.scrollLeft = fx * img.offsetWidth - shotBox.clientWidth / 2;
+        shotBox.scrollTop = fy * img.offsetHeight - shotBox.clientHeight / 2;
+      } else { shotBox.scrollLeft = 0; shotBox.scrollTop = 0; }
+    });
+    shotBox.replaceChildren(img);
+  }
+  showEmptyShot();
+  if (game.screenshot_version) {
+    apiBlob("/api/games/" + encodeURIComponent(gameId) + "/screenshot").then(blob => { imageUrl = URL.createObjectURL(blob); showShot(); }).catch(() => {});
+  }
+  shotBox.addEventListener("dragover", e => { e.preventDefault(); shotBox.classList.add("over"); });
+  shotBox.addEventListener("dragleave", () => shotBox.classList.remove("over"));
+  shotBox.addEventListener("drop", e => { e.preventDefault(); shotBox.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) takeImage(f); });
+  const onPaste = e => {
+    const item = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.type.startsWith("image/"));
+    if (item) { e.preventDefault(); takeImage(item.getAsFile()); }
+  };
+  document.addEventListener("paste", onPaste);
+  window.addEventListener("hashchange", () => document.removeEventListener("paste", onPaste), { once: true });
+
+  async function takeImage(file) {
+    if (imageUrl && imageUrl.startsWith("blob:")) URL.revokeObjectURL(imageUrl);
+    imageUrl = URL.createObjectURL(file);
+    showShot();
+    status.replaceChildren(el("div", { class: "msg info" }, el("span", { class: "spinner" }), "Reading the screenshot…"));
+    try {
+      const body = new FormData();
+      body.append("image", file, file.name || "screenshot.png");
+      const r = await api("/api/games/" + encodeURIComponent(gameId) + "/screenshot", { method: "POST", body });
+      loadReading(r);
+      status.replaceChildren();
+    } catch (e) {
+      status.replaceChildren(msg("bad", e.message + " You can still fill the table in by hand."));
+    }
+  }
+
+  function loadReading(r) {
+    model.duration = fmtDuration(r.duration_seconds);
+    model.rows = r.rows.map(x => ({
+      player_id: x.player_id, screen_name: x.screen_name,
+      champion: "", // always typed by hand
+      kills: x.kills ?? "", deaths: x.deaths ?? "", assists: x.assists ?? "", gold: x.gold ?? "",
+    }));
+    while (model.rows.length < 10) model.rows.push(blankRow());
+    model.totals = [{}, {}];
+    for (let t = 0; t < 2; t++) {
+      const side = panelSide(t);
+      const found = r.totals.find(x => x.team === side);
+      if (found) for (const k of KEYS) model.totals[t][k] = found[k] ?? "";
+    }
+    notes = r.notes || []; readerChecks = r.checks || [];
+    buildForm();
+  }
+
+  // the side of a scoreboard team: whichever side most of its chosen players are on
+  function panelSide(t) {
+    const sides = model.rows.slice(t * 5, t * 5 + 5).map(r => sideOf[r.player_id]).filter(Boolean);
+    const blue = sides.filter(s => s === "Blue").length, red = sides.filter(s => s === "Red").length;
+    return blue === red ? null : blue > red ? "Blue" : "Red";
+  }
+
+  const num = v => (v === "" || v === null || v === undefined || isNaN(Number(v))) ? null : Number(v);
+  const rowComplete = r => r.player_id !== null && r.champion.trim() !== "" && KEYS.every(k => num(r[k]) !== null && num(r[k]) >= 0);
+
+  let checkTimer = null, checkSeq = 0;
+  const live = el("div");
+  const confirmBtn = el("button", { onclick: save }, "Confirm game");
+  const refs = { rows: [], tot: [], sum: [], head: [], select: [] };
+
+  function buildForm() {
+    refs.rows = []; refs.tot = []; refs.sum = []; refs.head = []; refs.select = [];
+    const durationInput = el("input", { value: model.duration, placeholder: "mm:ss", size: 6, oninput: e => { model.duration = e.target.value; refresh(); } });
+    const panels = [0, 1].map(t => teamPanel(t));
+    put(formHost, 
+      el("div", { class: "row", style: "margin-bottom:10px" }, el("label", {}, "Game length ", durationInput),
+        el("span", { class: "muted", text: "Winner: " + (game.winning_team || "?") + " side (from the bot)" })),
+      notes.length || readerChecks.length ? el("div", {}, [...notes.map(n => msg("warn", n)), ...readerChecks.map(n => msg("warn", n))]) : null,
+      panels[0], panels[1], live,
+      el("div", { class: "row" }, confirmBtn, el("a", { href: "#games" }, "Back to games")));
+    refresh();
+  }
+
+  function teamPanel(t) {
+    const box = el("div", { class: "team" });
+    const head = el("div", { class: "head" });
+    refs.head[t] = head;
+    const body = el("tbody");
+    refs.rows[t] = [];
+    for (let i = 0; i < 5; i++) {
+      const idx = t * 5 + i, row = model.rows[idx];
+      const select = el("select", { onchange: e => { row.player_id = e.target.value ? Number(e.target.value) : null; refresh(); } },
+        el("option", { value: "", text: "— choose player —" }),
+        ...["Blue", "Red"].map(side => el("optgroup", { label: side + " side" },
+          roster.filter(p => p.team === side).map(p => el("option", { value: p.player_id, text: shortName(p.riot_id) + " (" + p.role + ")" })))));
+      select.value = row.player_id === null ? "" : String(row.player_id);
+      refs.select[idx] = select;
+      const champ = el("input", { class: "champ", list: "champs", value: row.champion, placeholder: "champion", oninput: e => { row.champion = e.target.value; refresh(); } });
+      const nums = KEYS.map(k => el("input", { class: k === "gold" ? "gold" : "num", inputmode: "numeric", value: row[k], oninput: e => { row[k] = e.target.value.replace(/[^\d]/g, ""); e.target.value = row[k]; refresh(); } }));
+      refs.rows[t][i] = { champ, nums, select };
+      body.append(el("tr", {},
+        el("td", {}, champ),
+        el("td", {}, select, row.screen_name ? el("div", { class: "readas", text: "read as: " + row.screen_name }) : null),
+        ...nums.map(n => el("td", { class: "n" }, n))));
+    }
+    // the totals printed in the header of the scoreboard
+    const totInputs = KEYS.map(k => el("input", { class: k === "gold" ? "gold" : "num", inputmode: "numeric", placeholder: "—", value: model.totals[t][k] ?? "",
+      oninput: e => { model.totals[t][k] = e.target.value.replace(/[^\d]/g, ""); e.target.value = model.totals[t][k]; refresh(); } }));
+    refs.tot[t] = totInputs;
+    const sumCells = KEYS.map(() => el("td", { class: "n" }));
+    refs.sum[t] = sumCells;
+    body.append(
+      el("tr", { class: "tot" }, el("td", { colspan: 2, text: "Scoreboard header totals" }), ...totInputs.map(i => el("td", { class: "n" }, i))),
+      el("tr", { class: "sum" }, el("td", { colspan: 2, text: "Adds up from the rows above" }), ...sumCells));
+    box.append(head, el("table", {},
+      el("thead", {}, el("tr", {}, ["Champion", "Player", "K", "D", "A", "Gold"].map((h, i) => el("th", { class: i > 1 ? "n" : "", text: h })))), body));
+    refs.rows[t].box = box;
+    return box;
+  }
+
+  function refresh() {
+    // taken players cannot be picked twice
+    const taken = new Set(model.rows.map(r => r.player_id).filter(v => v !== null));
+    refs.select.forEach((sel, idx) => [...sel.options].forEach(o => { o.disabled = o.value !== "" && taken.has(Number(o.value)) && Number(o.value) !== model.rows[idx].player_id; }));
+    for (let t = 0; t < 2; t++) {
+      const side = panelSide(t);
+      refs.rows[t].box.className = "team " + (side ? side.toLowerCase() : "");
+      const verdict = side && game.winning_team ? (side === game.winning_team ? "Won" : "Lost") : "";
+      refs.head[t].replaceChildren("Scoreboard team " + (t + 1), " · ", el("span", { class: "side", text: side ? side + " side" : "side unknown yet" }), verdict ? " · " + verdict : "");
+      KEYS.forEach((k, c) => {
+        const sum = model.rows.slice(t * 5, t * 5 + 5).reduce((a, r) => a + (num(r[k]) || 0), 0);
+        const typed = num(model.totals[t][k]);
+        const cell = refs.sum[t][c];
+        cell.textContent = typed === null ? String(sum) : (typed === sum ? sum + " ✓" : sum + " ≠ " + typed);
+        cell.className = "n " + (typed === null ? "" : typed === sum ? "ok" : "off");
+        refs.tot[t][c].classList.toggle("off", typed !== null && typed !== sum);
+      });
+      refs.rows[t].forEach((r, i) => {
+        const row = model.rows[t * 5 + i];
+        r.champ.classList.toggle("need", row.champion.trim() === "");
+        r.nums.forEach((inp, c) => inp.classList.toggle("need", num(row[KEYS[c]]) === null));
+      });
+    }
+    const complete = model.rows.every(rowComplete) && new Set(model.rows.map(r => r.player_id)).size === 10 && /^\d+:\d{2}(:\d{2})?$/.test(model.duration.trim());
+    confirmBtn.disabled = !complete || saved;
+    clearTimeout(checkTimer);
+    if (!complete) { live.replaceChildren(msg("info", "Fill in every cell and pick all ten players. Red outlines show what is missing.")); return; }
+    live.replaceChildren(msg("info", "Checking…"));
+    const seq = ++checkSeq;
+    checkTimer = setTimeout(async () => {
+      try {
+        const r = await api("/api/games/" + encodeURIComponent(gameId) + "/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
+        if (seq !== checkSeq) return;
+        if (!r.ok) { live.replaceChildren(msg("bad", r.error)); confirmBtn.disabled = true; }
+        else put(live, r.warnings.length ? r.warnings.map(w => msg("warn", w)) : msg("good", "All checks pass."));
+      } catch (e) { if (seq === checkSeq) live.replaceChildren(msg("bad", e.message)); }
+    }, 250);
+  }
+
+  function payload() {
+    const totals = [];
+    for (let t = 0; t < 2; t++) {
+      const side = panelSide(t);
+      if (side && KEYS.every(k => num(model.totals[t][k]) !== null)) totals.push({ team: side, kills: num(model.totals[t].kills), deaths: num(model.totals[t].deaths), assists: num(model.totals[t].assists), gold: num(model.totals[t].gold) });
+    }
+    return { duration: model.duration.trim(), totals,
+      rows: model.rows.map(r => ({ player_id: r.player_id, champion: r.champion.trim(), kills: num(r.kills), deaths: num(r.deaths), assists: num(r.assists), gold: num(r.gold) })) };
+  }
+
+  async function save() {
+    confirmBtn.disabled = true;
+    try {
+      const r = await api("/api/games/" + encodeURIComponent(gameId) + "/stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()) });
+      saved = true;
+      live.replaceChildren(msg("good", "Saved."), ...r.warnings.map(w => msg("warn", w)),
+        el("p", {}, el("a", { href: "#games" }, "Back to games")));
+    } catch (e) {
+      live.replaceChildren(msg("bad", e.message));
+      confirmBtn.disabled = false;
+    }
+  }
+
+  // editing a game that already has stats: start from what was saved, Blue side first, in role order
+  if (game.has_stats) {
+    model.rows = roster.map(r => ({
+      player_id: r.player_id, screen_name: "", champion: r.champion || "",
+      kills: r.kills ?? "", deaths: r.deaths ?? "", assists: r.assists ?? "", gold: r.gold ?? "",
+    }));
+  }
+  buildForm();
+  put(view, 
+    el("div", { class: "row spread" }, el("h2", {}, (game.has_stats ? "Edit stats · " : "Add stats · ") + fmtDate(game.played_at || 0)),
+      el("button", { class: "ghost", onclick: () => fileInput.click() }, "Choose another screenshot")),
+    game.has_stats ? msg("info", "Showing the saved stats. Change what is wrong and confirm. A new screenshot replaces the whole table.") : null,
+    status, fileInput,
+    el("div", { class: "review" }, el("div", { class: "shot card" }, shotBox), el("div", {}, formHost)));
+}
+
+
+(async () => {
+  await initAdmin();
+  renderAdminBar();
+  route();
+  loadTicker();
+})();
+</script>
+</body>
+</html>

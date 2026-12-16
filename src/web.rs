@@ -4,15 +4,17 @@
 
 use crate::boards;
 use crate::bot::BotClient;
+use crate::champions;
 use crate::db::{self, RosterEntry};
 use crate::game::Team;
+use crate::history;
 use crate::score;
 use crate::stats::{GameStats, StatsError, StatsRow, TeamTotals, check_stats};
 use crate::sync;
 use crate::vision::{self, Review, RosterPlayer, VisionClient};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -39,13 +41,22 @@ pub type Shared = Arc<AppState>;
 
 pub fn router(state: Shared) -> Router {
     Router::new()
+        .route("/", get(index))
+        .route("/logo.png", get(logo))
         .route("/api/health", get(health))
         .route("/api/standings", get(standings))
         .route("/api/boards", get(boards_route))
         .route("/api/games", get(games))
+        .route("/api/players", get(players))
+        .route("/api/history", get(history_route))
+        .route("/api/auth", post(auth_check))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
-        .route("/api/games/{bot_game_id}/screenshot", post(screenshot))
+        .route(
+            "/api/games/{bot_game_id}/screenshot",
+            post(screenshot).get(screenshot_image),
+        )
+        .route("/api/games/{bot_game_id}/check", post(check))
         .route("/api/games/{bot_game_id}/stats", post(confirm_stats))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .with_state(state)
@@ -103,6 +114,64 @@ fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
 
 // ---------- reading ----------
 
+/// The whole front end is one page, built into the program so Docker needs nothing extra.
+async fn index() -> Html<&'static str> {
+    Html(include_str!("index.html"))
+}
+
+/// Lets the page ask "is this key the real one?" so it only shows the editing tools to the owner.
+async fn auth_check(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Everyone's picture and name. Discord IDs never leave the server.
+async fn players(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let cards = db::list_player_cards(&state.pool).await?;
+    Ok(Json(json!(
+        cards
+            .iter()
+            .map(|c| json!({ "id": c.id, "riot_id": c.riot_id, "avatar_url": c.avatar_url, "seed_mmr": c.seed_mmr }))
+            .collect::<Vec<_>>()
+    )))
+}
+
+fn series_json(list: &[history::Series]) -> Value {
+    json!(
+        list.iter()
+            .map(|s| json!({ "player_id": s.player_id, "values": s.values }))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// How every player's numbers moved game by game, for the big graph.
+async fn history_route(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let games = history::load_games(&state.pool).await?;
+    let h = history::build(&games);
+    Ok(Json(json!({
+        "games": h.games.iter().map(|g| json!({
+            "bot_game_id": g.bot_game_id, "played_at": g.played_at,
+            "winning_team": g.winning_team, "player_ids": g.player_ids,
+        })).collect::<Vec<_>>(),
+        "players": h.players.iter().map(|(id, name)| json!({ "id": id, "riot_id": name })).collect::<Vec<_>>(),
+        "metrics": {
+            "score": series_json(&h.score),
+            "mmr": series_json(&h.mmr),
+            "vs_seed": series_json(&h.vs_seed),
+            "performance": series_json(&h.performance),
+        },
+    })))
+}
+
+/// The server's emblem, built into the program like the page itself.
+async fn logo() -> Response {
+    (
+        [("content-type", "image/png"), ("cache-control", "public, max-age=86400")],
+        include_bytes!("logo.png").as_slice(),
+    )
+        .into_response()
+}
+
 async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
@@ -134,6 +203,7 @@ async fn games(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
                 "winning_team": g.winning_team,
                 "duration_seconds": g.duration_seconds,
                 "has_stats": g.has_stats,
+            "screenshot_version": g.screenshot_saved_at,
             }))
             .collect::<Vec<_>>()
     )))
@@ -146,6 +216,8 @@ fn roster_json(roster: &[RosterEntry]) -> Value {
             .map(|r| json!({
                 "player_id": r.player_id, "riot_id": r.riot_id,
                 "team": format!("{:?}", r.team), "role": r.role,
+                "champion": r.champion, "kills": r.kills, "deaths": r.deaths,
+                "assists": r.assists, "gold": r.gold,
             }))
             .collect::<Vec<_>>()
     )
@@ -336,13 +408,6 @@ async fn screenshot(
     let roster = db::game_roster(&state.pool, &bot_game_id)
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
-    let vision = state.vision.as_ref().ok_or_else(|| {
-        ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "no ANTHROPIC_API_KEY is configured",
-        )
-    })?;
-
     let mut image = None;
     while let Some(field) = multipart
         .next_field()
@@ -363,7 +428,31 @@ async fn screenshot(
             "send the picture in a form field named image",
         )
     })?;
+    let media_type = vision::media_type_of(&image).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "the file is not a PNG, JPEG or WebP image",
+        )
+    })?;
 
+    // keep the picture with the game first, so it stays even if reading it fails
+    match db::save_screenshot(&state.pool, &bot_game_id, media_type, &image).await {
+        Ok(()) => {}
+        Err(StatsError::UnknownGame(_)) => {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such game"));
+        }
+        Err(StatsError::Database(error)) => return Err(error.into()),
+        Err(StatsError::Invalid(message)) => {
+            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message));
+        }
+    }
+
+    let vision = state.vision.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no ANTHROPIC_API_KEY is configured",
+        )
+    })?;
     let reading = vision
         .read_screenshot(&image)
         .await
@@ -372,13 +461,66 @@ async fn screenshot(
     Ok(Json(review_json(&review, &roster)))
 }
 
+/// The saved screenshot. Anyone with the link to the site can view these, like the rest of the reads.
+async fn screenshot_image(
+    State(state): State<Shared>,
+    Path(bot_game_id): Path<String>,
+) -> Result<Response, ApiError> {
+    match db::get_screenshot(&state.pool, &bot_game_id).await? {
+        Some((media_type, bytes)) => Ok((
+            [
+                ("content-type", media_type),
+                ("x-content-type-options", "nosniff".to_string()),
+                ("cache-control", "private, max-age=0, must-revalidate".to_string()),
+            ],
+            bytes,
+        )
+            .into_response()),
+        None => Err(ApiError::new(StatusCode::NOT_FOUND, "no screenshot saved")),
+    }
+}
+
+/// Runs the saving checks without saving, so the page can show problems while the person types.
+/// Saves every champion with its official spelling, or says which one is wrong.
+fn clean_champions(confirmed: &mut vision::Confirmed) -> Result<(), String> {
+    for row in confirmed.rows.iter_mut() {
+        row.champion = champions::normalize(&row.champion)?;
+    }
+    Ok(())
+}
+
+async fn check(
+    State(state): State<Shared>,
+    Path(bot_game_id): Path<String>,
+    headers: HeaderMap,
+    Json(mut confirmed): Json<vision::Confirmed>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let roster = db::game_roster(&state.pool, &bot_game_id)
+        .await?
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
+    if let Err(message) = clean_champions(&mut confirmed) {
+        return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] })));
+    }
+    let stats = match vision::to_game_stats(confirmed) {
+        Ok(stats) => stats,
+        Err(message) => return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] }))),
+    };
+    let sides: Vec<(i64, Team)> = roster.iter().map(|r| (r.player_id, r.team)).collect();
+    Ok(Json(match check_stats(&stats, &sides) {
+        Ok(warnings) => json!({ "ok": true, "error": null, "warnings": warnings }),
+        Err(error) => json!({ "ok": false, "error": error, "warnings": [] }),
+    }))
+}
+
 async fn confirm_stats(
     State(state): State<Shared>,
     Path(bot_game_id): Path<String>,
     headers: HeaderMap,
-    Json(confirmed): Json<vision::Confirmed>,
+    Json(mut confirmed): Json<vision::Confirmed>,
 ) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
+    clean_champions(&mut confirmed).map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     let stats = vision::to_game_stats(confirmed)
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     match db::apply_stats(&state.pool, &bot_game_id, &stats).await {
@@ -471,6 +613,13 @@ mod tests {
         Request::get(path).body(Body::empty()).unwrap()
     }
 
+    fn authed_get(path: &str) -> Request<Body> {
+        Request::get(path)
+            .header("authorization", format!("Bearer {}", PASSWORD))
+            .body(Body::empty())
+            .unwrap()
+    }
+
     fn post_json(path: &str, password: Option<&str>, body: Value) -> Request<Body> {
         let mut builder = Request::post(path).header("content-type", "application/json");
         if let Some(pw) = password {
@@ -487,8 +636,9 @@ mod tests {
             .map(|(i, id)| {
                 let kills = [3, 2, 4, 1, 5][i % 5];
                 let assists = [5, 6, 7, 8, 9][i % 5];
+                let champion = ["Ahri", "Zed", "Lux", "Jax", "Vi", "Nami", "Sett", "Ashe", "Zac", "Thresh"][i % 10];
                 json!({
-                    "player_id": id, "champion": format!("Champ{}", i),
+                    "player_id": id, "champion": champion,
                     "kills": kills, "deaths": 3,
                     "assists": assists, "gold": 10_000 + i * 100,
                 })
@@ -671,20 +821,76 @@ mod tests {
         );
     }
 
+    const PNG_HEAD: &[u8] = &[0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 1, 2, 3];
+
+    fn multipart_request(path: &str, password: Option<&str>, file: &[u8]) -> Request<Body> {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            b"--X\r\nContent-Disposition: form-data; name=\"image\"; filename=\"s.png\"\r\nContent-Type: image/png\r\n\r\n",
+        );
+        body.extend_from_slice(file);
+        body.extend_from_slice(b"\r\n--X--\r\n");
+        let mut builder = Request::post(path).header("content-type", "multipart/form-data; boundary=X");
+        if let Some(pw) = password {
+            builder = builder.header("authorization", format!("Bearer {}", pw));
+        }
+        builder.body(Body::from(body)).unwrap()
+    }
+
     #[tokio::test]
-    async fn screenshot_without_a_vision_key_is_503_and_unknown_game_is_404() {
+    async fn without_a_vision_key_the_picture_is_kept_but_reading_it_is_503() {
         let (_d, state, _) = setup().await;
-        let multipart = |path: &str| {
-            Request::post(path)
-                .header("authorization", format!("Bearer {}", PASSWORD))
-                .header("content-type", "multipart/form-data; boundary=X")
-                .body(Body::from("--X--\r\n"))
-                .unwrap()
-        };
-        let (status, _) = call(&state, multipart("/api/games/g1/screenshot")).await;
+        let (status, _) =
+            call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        let (status, _) = call(&state, multipart("/api/games/nope/screenshot")).await;
+        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_some(), "kept for hand entry");
+    }
+
+    #[tokio::test]
+    async fn a_screenshot_for_an_unknown_game_is_404() {
+        let (_d, state, _) = setup().await;
+        let (status, _) =
+            call(&state, multipart_request("/api/games/nope/screenshot", Some(PASSWORD), PNG_HEAD)).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn uploading_needs_the_password_and_saves_nothing_without_it() {
+        let (_d, state, _) = setup().await;
+        let (status, _) = call(&state, multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn something_that_is_not_an_image_is_refused_and_not_stored() {
+        let (_d, state, _) = setup().await;
+        let (status, _) = call(
+            &state,
+            multipart_request("/api/games/g1/screenshot", Some(PASSWORD), b"<html><script>alert(1)</script>"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert!(db::get_screenshot(&state.pool, "g1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn the_saved_picture_is_served_back_with_its_type() {
+        let (_d, state, _) = setup().await;
+        let (status, _) = call(&state, authed_get("/api/games/g1/screenshot")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+
+        let response = router(state.clone()).oneshot(authed_get("/api/games/g1/screenshot")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&bytes[..], PNG_HEAD);
+
+        let (_, games) = call(&state, get_req("/api/games")).await;
+        assert!(games[0]["screenshot_version"].is_number());
     }
 
     // --- the review shown to the person ---
@@ -698,6 +904,11 @@ mod tests {
                 riot_id: format!("Player{}#NA1", i),
                 team: if i < 5 { Team::Blue } else { Team::Red },
                 role: "Top".to_string(),
+                champion: None,
+                kills: None,
+                deaths: None,
+                assists: None,
+                gold: None,
             })
             .collect();
         let rows = ids
@@ -798,5 +1009,177 @@ mod tests {
         assert!(!same_secret("abc", "abd"));
         assert!(!same_secret("abc", "abcd"));
         assert!(!same_secret("", "x"));
+    }
+
+    // --- the page and the live check ---
+
+    #[tokio::test]
+    async fn the_front_page_is_served_without_a_password() {
+        let (_d, state, _) = setup().await;
+        let response = router(state).oneshot(get_req("/")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let html = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(html.contains("<title>"));
+    }
+
+    #[tokio::test]
+    async fn check_reports_ok_without_saving() {
+        let (_d, state, ids) = setup().await;
+        let (status, body) =
+            call(&state, post_json("/api/games/g1/check", Some(PASSWORD), confirmed_body(&ids))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert!(!db::list_games(&state.pool).await.unwrap()[0].has_stats, "checking must not save");
+    }
+
+    #[tokio::test]
+    async fn check_reports_the_problem_as_data() {
+        let (_d, state, ids) = setup().await;
+        let mut body = confirmed_body(&ids);
+        body["rows"][0]["assists"] = json!(100);
+        let (status, reply) = call(&state, post_json("/api/games/g1/check", Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("kills"));
+    }
+
+    #[tokio::test]
+    async fn check_needs_the_password_and_a_real_game() {
+        let (_d, state, ids) = setup().await;
+        let (status, _) = call(&state, post_json("/api/games/g1/check", None, confirmed_body(&ids))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) =
+            call(&state, post_json("/api/games/nope/check", Some(PASSWORD), confirmed_body(&ids))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_roster_route_returns_saved_stats_for_editing() {
+        let (_d, state, ids) = setup().await;
+        let (_, before) = call(&state, get_req("/api/games/g1/roster")).await;
+        assert!(before[0]["kills"].is_null() && before[0]["champion"].is_null());
+
+        call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), confirmed_body(&ids))).await;
+
+        let (_, after) = call(&state, get_req("/api/games/g1/roster")).await;
+        let saved: Vec<&Value> = after.as_array().unwrap().iter().filter(|r| r["player_id"] == ids[0]).collect();
+        assert_eq!(saved[0]["champion"], "Ahri");
+        assert_eq!(saved[0]["kills"], 3);
+        assert_eq!(saved[0]["gold"], 10_000);
+    }
+
+    // --- the new public pages and the key check ---
+
+    #[tokio::test]
+    async fn viewers_can_open_screenshots_but_not_upload_them() {
+        let (_d, state, _) = setup().await;
+        call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
+        let response = router(state.clone()).oneshot(get_req("/api/games/g1/screenshot")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(call(&state, multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_emblem_is_served_as_a_png() {
+        let (_d, state, _) = setup().await;
+        let response = router(state.clone()).oneshot(get_req("/logo.png")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&bytes[..4], &[0x89, b'P', b'N', b'G']);
+    }
+
+    #[tokio::test]
+    async fn players_carry_the_mmr_they_started_at() {
+        let (_d, state, _) = setup().await;
+        let (_, body) = call(&state, get_req("/api/players")).await;
+        // the test games give some players an MMR before their first game
+        assert!(body.as_array().unwrap().iter().all(|p| p.get("seed_mmr").is_some()));
+    }
+
+    #[tokio::test]
+    async fn the_key_check_accepts_only_the_real_key() {
+        let (_d, state, _) = setup().await;
+        let (status, body) = call(&state, post_json("/api/auth", Some(PASSWORD), json!({}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["ok"], true);
+        assert_eq!(call(&state, post_json("/api/auth", Some("wrong-password"), json!({}))).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(call(&state, post_json("/api/auth", None, json!({}))).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn players_are_listed_with_pictures_and_without_discord_ids() {
+        let (_d, state, ids) = setup().await;
+        db::set_avatar(&state.pool, ids[0], "https://cdn.example/a.png").await.unwrap();
+        let (status, body) = call(&state, get_req("/api/players")).await;
+        assert_eq!(status, StatusCode::OK);
+        let list = body.as_array().unwrap();
+        assert_eq!(list.len(), ids.len());
+        let first = list.iter().find(|p| p["id"] == ids[0]).unwrap();
+        assert_eq!(first["avatar_url"], "https://cdn.example/a.png");
+        assert!(list.iter().all(|p| p.get("discord_id").is_none()));
+        assert!(!body.to_string().to_lowercase().contains("discord"));
+    }
+
+    #[tokio::test]
+    async fn history_has_one_more_point_than_games_for_every_series() {
+        let (_d, state, _) = setup().await;
+        let (status, body) = call(&state, get_req("/api/history")).await;
+        assert_eq!(status, StatusCode::OK);
+        let games = body["games"].as_array().unwrap().len();
+        assert!(games >= 1);
+        assert_eq!(body["players"].as_array().unwrap().len(), 10);
+        for metric in ["score", "performance"] {
+            let list = body["metrics"][metric].as_array().unwrap();
+            assert_eq!(list.len(), 10, "{}", metric);
+            assert!(list.iter().all(|s| s["values"].as_array().unwrap().len() == games + 1));
+        }
+        assert!(body["metrics"]["mmr"].is_array() && body["metrics"]["vs_seed"].is_array());
+    }
+
+    #[tokio::test]
+    async fn history_is_empty_but_valid_with_no_games() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
+        let state = Arc::new(AppState {
+            pool, password: PASSWORD.into(), vision: None, bot: None,
+            queue_channel: None, season: None, boards_cache: Mutex::new(None),
+        });
+        let (status, body) = call(&state, get_req("/api/history")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["games"].as_array().unwrap().is_empty());
+        assert!(body["metrics"]["score"].as_array().unwrap().is_empty());
+    }
+
+    // --- champion spelling ---
+
+    #[tokio::test]
+    async fn champions_are_saved_with_the_official_spelling() {
+        let (_d, state, ids) = setup().await;
+        let mut body = confirmed_body(&ids);
+        body["rows"][0]["champion"] = json!("  kai sa ");
+        let (status, _) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, roster) = call(&state, get_req("/api/games/g1/roster")).await;
+        let saved = roster.as_array().unwrap().iter().find(|r| r["player_id"] == ids[0]).unwrap();
+        assert_eq!(saved["champion"], "Kai'Sa");
+    }
+
+    #[tokio::test]
+    async fn a_misspelled_champion_is_refused_and_nothing_is_saved() {
+        let (_d, state, ids) = setup().await;
+        let mut body = confirmed_body(&ids);
+        body["rows"][3]["champion"] = json!("Ahrii");
+        let (status, reply) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(reply["error"].as_str().unwrap().contains("Did you mean Ahri"));
+        assert!(!db::list_games(&state.pool).await.unwrap()[0].has_stats);
+
+        // the live check shows the same problem as data
+        let (status, reply) = call(&state, post_json("/api/games/g1/check", Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("Ahri"));
     }
 }
