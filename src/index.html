@@ -358,13 +358,19 @@ function tierFor(mmr) {
   const m = Math.max(0, mmr), t = Math.min(6, Math.floor(m / 400));
   return { tier: TIERS[t], label: TIERS[t][0].toUpperCase() + TIERS[t].slice(1) + " " + DIVS[Math.min(3, Math.floor((m - t * 400) / 100))] };
 }
+const CREST_BASE = "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/";
 function crest(card, size) {
   const t = card ? tierFor(card.seed_mmr) : null;
   if (!t) return null;
-  const img = el("img", { class: "crest", src: "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/" + t.tier + ".png",
+  // some tiers (emerald, for one) only exist as .svg, so try .png first and fall back to .svg
+  const img = el("img", { class: "crest", src: CREST_BASE + t.tier + ".png",
     alt: t.label, title: "Started at " + t.label + " (" + card.seed_mmr + " MMR)", loading: "lazy", referrerpolicy: "no-referrer" });
   if (size) { img.style.width = size + "px"; img.style.height = size + "px"; }
-  img.addEventListener("error", () => img.remove());
+  let triedSvg = false;
+  img.addEventListener("error", () => {
+    if (!triedSvg) { triedSvg = true; img.src = CREST_BASE + t.tier + ".svg"; }
+    else img.remove();
+  });
   return img;
 }
 function who(riotId) {
