@@ -27,6 +27,12 @@ pub async fn add_player(
     Ok(result.last_insert_rowid())
 }
 
+/// When our newest game was played, if we have any.
+pub async fn latest_game_time(pool: &SqlitePool) -> Result<Option<i64>, sqlx::Error> {
+    let row = sqlx::query("SELECT MAX(played_at) AS latest FROM games").fetch_one(pool).await?;
+    row.try_get("latest")
+}
+
 /// A player as the owner's page shows them. Discord IDs only ever go to the owner.
 #[derive(Debug, PartialEq)]
 pub struct AdminPlayer {
