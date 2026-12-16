@@ -34,6 +34,8 @@ pub struct AppState {
     /// The queue channel of our own MMR pool in the bot.
     pub queue_channel: Option<String>,
     pub season: Option<i64>,
+    /// Ignore bot games before this time (unix seconds); 0 means no limit.
+    pub since: i64,
     pub boards_cache: Mutex<Option<(Instant, Value)>>,
 }
 
@@ -387,7 +389,7 @@ async fn import(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "the bot is not configured")
     })?;
     let matches = bot
-        .fetch_matches_since(0)
+        .fetch_matches_since(state.since)
         .await
         .map_err(|e| ApiError::new(StatusCode::BAD_GATEWAY, format!("bot error: {:?}", e)))?;
     let summary = sync::import_matches(&state.pool, matches, state.season).await?;
@@ -669,6 +671,7 @@ mod tests {
             bot: None,
             queue_channel: None,
             season: Some(1),
+            since: 0,
             boards_cache: Mutex::new(None),
         });
         (dir, state, ids)
@@ -785,6 +788,7 @@ mod tests {
             bot: None,
             queue_channel: None,
             season: None,
+            since: 0,
             boards_cache: Mutex::new(None),
         });
         let (status, _) = call(
@@ -1219,7 +1223,7 @@ mod tests {
         let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
         let state = Arc::new(AppState {
             pool, password: PASSWORD.into(), vision: None, bot: None,
-            queue_channel: None, season: None, boards_cache: Mutex::new(None),
+            queue_channel: None, season: None, since: 0, boards_cache: Mutex::new(None),
         });
         let (status, body) = call(&state, get_req("/api/history")).await;
         assert_eq!(status, StatusCode::OK);
