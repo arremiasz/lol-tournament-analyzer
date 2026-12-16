@@ -12,6 +12,8 @@ pub struct ImportSummary {
     pub skipped: usize,
     /// Players the bot reported that we had not seen before; they are added automatically.
     pub registered: usize,
+    /// Games the bot has that belong to another season (or none), so they were left out on purpose.
+    pub other_season: usize,
     /// One line per game: "IMPORTED x", "already imported x", "SKIPPED x: reason".
     pub lines: Vec<String>,
 }
@@ -35,11 +37,13 @@ pub async fn import_matches(
     mut matches: Vec<BotMatch>,
     season: Option<i64>,
 ) -> Result<ImportSummary, sqlx::Error> {
+    let before = matches.len();
     matches.retain(|m| m.in_season(season));
+    let other_season = before - matches.len();
     matches.sort_by(|a, b| a.time.cmp(&b.time));
 
     let mut players = db::list_players(pool).await?;
-    let mut summary = ImportSummary::default();
+    let mut summary = ImportSummary { other_season, ..ImportSummary::default() };
 
     // anyone the bot knows that we do not gets registered under the name the bot shows
     for game in &matches {
@@ -223,6 +227,19 @@ mod tests {
         let games = db::list_games(&pool).await.unwrap();
         assert_eq!(games[0].bot_game_id, "aaaa1111");
         assert_eq!(games.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn games_from_other_seasons_are_counted_not_hidden() {
+        let (_dir, pool) = test_db().await;
+        register_ten(&pool).await;
+        let list = matches(&[
+            match_json("aaaa1111", "2026-12-13T03:44:06", "1"),
+            match_json("bbbb2222", "2026-12-13T04:44:06", "2"),
+            match_json("cccc3333", "2026-12-13T05:44:06", "null"),
+        ]);
+        let summary = import_matches(&pool, list, Some(1)).await.unwrap();
+        assert_eq!((summary.imported, summary.other_season), (1, 2));
     }
 
     #[tokio::test]

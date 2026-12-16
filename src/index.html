@@ -902,7 +902,7 @@ async function renderGames() {
     out.replaceChildren(el("span", { class: "spinner" }), "Asking the bot for games…");
     try {
       const r = await api("/api/import", { method: "POST" });
-      put(out, r.imported + " imported, " + r.already_there + " already there, " + r.skipped + " skipped" + (r.registered ? ", " + r.registered + " new players registered (rename them on the Players page)" : "") + ".",
+      put(out, r.imported + " imported, " + r.already_there + " already there, " + r.skipped + " skipped" + (r.other_season ? ", " + r.other_season + " left out (not in this season)" : "") + (r.registered ? ", " + r.registered + " new players registered (rename them on the Players page)" : "") + ".",
         r.lines.some(l => l.startsWith("SKIPPED")) ? el("ul", { class: "plain" }, r.lines.filter(l => l.startsWith("SKIPPED")).map(l => el("li", { text: l }))) : null);
       if (r.imported) setTimeout(route, 1200);
     } catch (e) { out.replaceChildren(e.message); }

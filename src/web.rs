@@ -394,7 +394,7 @@ async fn import(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<
     *state.boards_cache.lock().await = None;
     Ok(Json(json!({
         "imported": summary.imported, "already_there": summary.already_there,
-        "skipped": summary.skipped, "registered": summary.registered, "lines": summary.lines,
+        "skipped": summary.skipped, "registered": summary.registered, "other_season": summary.other_season, "lines": summary.lines,
     })))
 }
 
