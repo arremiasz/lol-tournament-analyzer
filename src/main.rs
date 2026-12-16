@@ -8,6 +8,7 @@ mod game;
 mod history;
 mod import;
 mod rank;
+mod ranks;
 mod register;
 mod score;
 mod stats;
