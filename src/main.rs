@@ -1,4 +1,5 @@
 mod boards;
+mod champions;
 mod bot;
 mod config;
 mod db;

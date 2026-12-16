@@ -4,6 +4,7 @@
 
 use crate::boards;
 use crate::bot::BotClient;
+use crate::champions;
 use crate::db::{self, RosterEntry};
 use crate::game::Team;
 use crate::history;
@@ -480,16 +481,27 @@ async fn screenshot_image(
 }
 
 /// Runs the saving checks without saving, so the page can show problems while the person types.
+/// Saves every champion with its official spelling, or says which one is wrong.
+fn clean_champions(confirmed: &mut vision::Confirmed) -> Result<(), String> {
+    for row in confirmed.rows.iter_mut() {
+        row.champion = champions::normalize(&row.champion)?;
+    }
+    Ok(())
+}
+
 async fn check(
     State(state): State<Shared>,
     Path(bot_game_id): Path<String>,
     headers: HeaderMap,
-    Json(confirmed): Json<vision::Confirmed>,
+    Json(mut confirmed): Json<vision::Confirmed>,
 ) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
     let roster = db::game_roster(&state.pool, &bot_game_id)
         .await?
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such game"))?;
+    if let Err(message) = clean_champions(&mut confirmed) {
+        return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] })));
+    }
     let stats = match vision::to_game_stats(confirmed) {
         Ok(stats) => stats,
         Err(message) => return Ok(Json(json!({ "ok": false, "error": message, "warnings": [] }))),
@@ -505,9 +517,10 @@ async fn confirm_stats(
     State(state): State<Shared>,
     Path(bot_game_id): Path<String>,
     headers: HeaderMap,
-    Json(confirmed): Json<vision::Confirmed>,
+    Json(mut confirmed): Json<vision::Confirmed>,
 ) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
+    clean_champions(&mut confirmed).map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     let stats = vision::to_game_stats(confirmed)
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     match db::apply_stats(&state.pool, &bot_game_id, &stats).await {
@@ -623,8 +636,9 @@ mod tests {
             .map(|(i, id)| {
                 let kills = [3, 2, 4, 1, 5][i % 5];
                 let assists = [5, 6, 7, 8, 9][i % 5];
+                let champion = ["Ahri", "Zed", "Lux", "Jax", "Vi", "Nami", "Sett", "Ashe", "Zac", "Thresh"][i % 10];
                 json!({
-                    "player_id": id, "champion": format!("Champ{}", i),
+                    "player_id": id, "champion": champion,
                     "kills": kills, "deaths": 3,
                     "assists": assists, "gold": 10_000 + i * 100,
                 })
@@ -1050,7 +1064,7 @@ mod tests {
 
         let (_, after) = call(&state, get_req("/api/games/g1/roster")).await;
         let saved: Vec<&Value> = after.as_array().unwrap().iter().filter(|r| r["player_id"] == ids[0]).collect();
-        assert_eq!(saved[0]["champion"], "Champ0");
+        assert_eq!(saved[0]["champion"], "Ahri");
         assert_eq!(saved[0]["kills"], 3);
         assert_eq!(saved[0]["gold"], 10_000);
     }
@@ -1136,5 +1150,36 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(body["games"].as_array().unwrap().is_empty());
         assert!(body["metrics"]["score"].as_array().unwrap().is_empty());
+    }
+
+    // --- champion spelling ---
+
+    #[tokio::test]
+    async fn champions_are_saved_with_the_official_spelling() {
+        let (_d, state, ids) = setup().await;
+        let mut body = confirmed_body(&ids);
+        body["rows"][0]["champion"] = json!("  kai sa ");
+        let (status, _) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, roster) = call(&state, get_req("/api/games/g1/roster")).await;
+        let saved = roster.as_array().unwrap().iter().find(|r| r["player_id"] == ids[0]).unwrap();
+        assert_eq!(saved["champion"], "Kai'Sa");
+    }
+
+    #[tokio::test]
+    async fn a_misspelled_champion_is_refused_and_nothing_is_saved() {
+        let (_d, state, ids) = setup().await;
+        let mut body = confirmed_body(&ids);
+        body["rows"][3]["champion"] = json!("Ahrii");
+        let (status, reply) = call(&state, post_json("/api/games/g1/stats", Some(PASSWORD), body.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(reply["error"].as_str().unwrap().contains("Did you mean Ahri"));
+        assert!(!db::list_games(&state.pool).await.unwrap()[0].has_stats);
+
+        // the live check shows the same problem as data
+        let (status, reply) = call(&state, post_json("/api/games/g1/check", Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("Ahri"));
     }
 }
