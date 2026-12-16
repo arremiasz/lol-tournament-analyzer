@@ -422,12 +422,13 @@ function placeMark() {
   mark.style.width = on.offsetWidth + "px";
   mark.style.transform = "translateX(" + on.offsetLeft + "px)";
 }
+const tabsNow = () => isAdmin ? [...TABS, ["players", "Players"]] : TABS;
 function renderNav(current) {
   navCurrent = current;
   const nav = document.getElementById("nav");
   const had = nav.querySelector(".mark");          // keep the marker element so it glides between tabs
   const mark = had || el("span", { class: "mark" });
-  nav.replaceChildren(...TABS.map(([id, label], i) => el("a", { href: "#" + id, class: id === current ? "on" : "" }, el("i", { text: String(i + 1).padStart(2, "0") }), label)), mark);
+  nav.replaceChildren(...tabsNow().map(([id, label], i) => el("a", { href: "#" + id, class: id === current ? "on" : "" }, el("i", { text: String(i + 1).padStart(2, "0") }), label)), mark);
   if (!had) { mark.style.transition = "none"; placeMark(); mark.offsetWidth; mark.style.transition = ""; } else placeMark();
 }
 window.addEventListener("resize", placeMark);
@@ -471,6 +472,7 @@ async function route() {
     else if (page === "mvp") await renderBoard("mvp");
     else if (page === "vsseed") await renderBoard("vs_seed");
     else if (page === "games") await renderGames();
+    else if (page === "players") await renderPlayers();
     else await renderHome();
   } catch (e) {
     put(view, msg("bad", e.message));
@@ -853,6 +855,44 @@ function openShot(game) {
   document.body.append(overlay);
 }
 
+// ---------- players (owner only) ----------
+async function renderPlayers() {
+  if (!isAdmin) { put(view, msg("info", "This page is only for the tracker owner.")); return; }
+  const players = await api("/api/admin/players");
+  const out = el("div");
+  const flash = (kind, text) => put(out, msg(kind, text));
+  const riot = el("input", { placeholder: "Name#TAG", size: 22 });
+  const disc = el("input", { placeholder: "Discord ID (17-20 digits)", size: 24, inputmode: "numeric" });
+  const rank = el("input", { placeholder: "rank, e.g. gold 2 (optional)", size: 22 });
+  const add = el("button", { onclick: async () => {
+    add.disabled = true;
+    try {
+      await api("/api/admin/players", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ riot_id: riot.value, discord_id: disc.value.trim(), rank: rank.value }) });
+      route();
+    } catch (e) { flash("bad", e.message); add.disabled = false; }
+  } }, "Add player");
+  const rows = players.map(p => {
+    const name = el("input", { value: p.riot_id, size: 26, "aria-label": "Name for " + p.riot_id });
+    const save = el("button", { class: "ghost", onclick: async () => {
+      save.disabled = true;
+      try {
+        await api("/api/admin/players/" + p.id + "/rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ riot_id: name.value }) });
+        flash("good", "Renamed to " + name.value.trim() + ".");
+      } catch (e) { flash("bad", e.message); }
+      save.disabled = false;
+    } }, "Save name");
+    return el("tr", {}, el("td", {}, name), el("td", { class: "muted", text: p.discord_id || "—" }), el("td", { class: "n", text: p.games }), el("td", {}, save));
+  });
+  put(view, el("h2", { text: "Players" }),
+    el("p", { class: "muted", text: "Players are added automatically the first time they show up in a bot game, under the name the bot uses. Rename them here, or add somebody ahead of time." }),
+    el("div", { class: "card" }, el("h3", { text: "Add a player" }), el("div", { class: "row", style: "margin-top:10px" }, riot, disc, rank, add)),
+    out,
+    players.length ? el("div", { class: "card" }, el("div", { class: "tablewrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, ["Shown as", "Discord ID", "Games", ""].map((h, i) => el("th", { class: i === 2 ? "n" : "", text: h })))),
+      el("tbody", {}, rows)))) : msg("info", "Nobody is registered yet. Import games from the bot and players are added automatically."));
+}
+
 // ---------- games ----------
 async function renderGames() {
   const games = await api("/api/games");
@@ -862,7 +902,7 @@ async function renderGames() {
     out.replaceChildren(el("span", { class: "spinner" }), "Asking the bot for games…");
     try {
       const r = await api("/api/import", { method: "POST" });
-      put(out, r.imported + " imported, " + r.already_there + " already there, " + r.skipped + " skipped.",
+      put(out, r.imported + " imported, " + r.already_there + " already there, " + r.skipped + " skipped" + (r.registered ? ", " + r.registered + " new players registered (rename them on the Players page)" : "") + ".",
         r.lines.some(l => l.startsWith("SKIPPED")) ? el("ul", { class: "plain" }, r.lines.filter(l => l.startsWith("SKIPPED")).map(l => el("li", { text: l }))) : null);
       if (r.imported) setTimeout(route, 1200);
     } catch (e) { out.replaceChildren(e.message); }

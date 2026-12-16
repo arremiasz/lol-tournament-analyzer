@@ -50,6 +50,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/players", get(players))
         .route("/api/history", get(history_route))
         .route("/api/auth", post(auth_check))
+        .route("/api/admin/players", get(admin_players).post(admin_add_player))
+        .route("/api/admin/players/{id}/rename", post(admin_rename_player))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
         .route(
@@ -123,6 +125,79 @@ async fn index() -> Html<&'static str> {
 async fn auth_check(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
     authorize(&state, &headers)?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(serde::Deserialize)]
+struct NewPlayer {
+    riot_id: String,
+    discord_id: String,
+    #[serde(default)]
+    rank: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Rename {
+    riot_id: String,
+}
+
+/// The owner's list of players, with the Discord IDs the public list hides.
+async fn admin_players(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let players = db::list_admin_players(&state.pool).await?;
+    Ok(Json(json!(
+        players
+            .iter()
+            .map(|p| json!({ "id": p.id, "riot_id": p.riot_id, "discord_id": p.discord_id, "games": p.games }))
+            .collect::<Vec<_>>()
+    )))
+}
+
+fn already_taken(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(e) if e.is_unique_violation())
+}
+
+async fn admin_add_player(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Json(new): Json<NewPlayer>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    use crate::register::{RegisterError, register_player};
+    let rank = new.rank.as_deref().map(str::trim).filter(|r| !r.is_empty());
+    match register_player(&state.pool, new.riot_id.trim(), &new.discord_id, rank).await {
+        Ok(id) => {
+            *state.boards_cache.lock().await = None;
+            Ok(Json(json!({ "id": id })))
+        }
+        Err(RegisterError::Database(e)) if already_taken(&e) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "A player with that Riot ID or Discord ID already exists.",
+        )),
+        Err(RegisterError::Database(e)) => Err(e.into()),
+        Err(RegisterError::InvalidRank(m) | RegisterError::InvalidRiotId(m) | RegisterError::InvalidDiscordId(m)) => {
+            Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, m))
+        }
+    }
+}
+
+async fn admin_rename_player(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(rename): Json<Rename>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let name = crate::register::clean_name(&rename.riot_id)
+        .map_err(|m| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    match db::rename_player(&state.pool, id, &name).await {
+        Ok(true) => {
+            *state.boards_cache.lock().await = None;
+            Ok(Json(json!({ "ok": true })))
+        }
+        Ok(false) => Err(ApiError::new(StatusCode::NOT_FOUND, "no such player")),
+        Err(e) if already_taken(&e) => Err(ApiError::new(StatusCode::CONFLICT, "Another player already has that name.")),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Everyone's picture and name. Discord IDs never leave the server.
@@ -319,7 +394,7 @@ async fn import(State(state): State<Shared>, headers: HeaderMap) -> Result<Json<
     *state.boards_cache.lock().await = None;
     Ok(Json(json!({
         "imported": summary.imported, "already_there": summary.already_there,
-        "skipped": summary.skipped, "lines": summary.lines,
+        "skipped": summary.skipped, "registered": summary.registered, "lines": summary.lines,
     })))
 }
 
@@ -1181,5 +1256,51 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("Ahri"));
+    }
+
+    // --- the owner's players page ---
+
+    #[tokio::test]
+    async fn the_player_list_is_for_the_owner_only() {
+        let (_d, state, ids) = setup().await;
+        assert_eq!(call(&state, get_req("/api/admin/players")).await.0, StatusCode::UNAUTHORIZED);
+        let (status, body) = call(&state, authed_get("/api/admin/players")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_array().unwrap().len(), ids.len());
+        assert!(body[0].get("discord_id").is_some() && body[0]["games"].is_number());
+    }
+
+    #[tokio::test]
+    async fn the_owner_can_add_a_player_and_duplicates_are_refused() {
+        let (_d, state, _) = setup().await;
+        let new = json!({ "riot_id": "Newbie#EUW", "discord_id": "123456789012345678", "rank": "gold 2" });
+        assert_eq!(call(&state, post_json("/api/admin/players", None, new.clone())).await.0, StatusCode::UNAUTHORIZED);
+        let (status, _) = call(&state, post_json("/api/admin/players", Some(PASSWORD), new.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, reply) = call(&state, post_json("/api/admin/players", Some(PASSWORD), new)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{}", reply);
+        let bad = json!({ "riot_id": "NoTag", "discord_id": "123456789012345679" });
+        assert_eq!(call(&state, post_json("/api/admin/players", Some(PASSWORD), bad)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        let bad_id = json!({ "riot_id": "A#B", "discord_id": "12" });
+        assert_eq!(call(&state, post_json("/api/admin/players", Some(PASSWORD), bad_id)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        let bad_rank = json!({ "riot_id": "A#B", "discord_id": "123456789012345670", "rank": "banana 9" });
+        assert_eq!(call(&state, post_json("/api/admin/players", Some(PASSWORD), bad_rank)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn renaming_changes_the_name_everywhere_and_refuses_clashes() {
+        let (_d, state, ids) = setup().await;
+        let url = format!("/api/admin/players/{}/rename", ids[0]);
+        assert_eq!(call(&state, post_json(&url, None, json!({ "riot_id": "Renamed" }))).await.0, StatusCode::UNAUTHORIZED);
+        let (status, _) = call(&state, post_json(&url, Some(PASSWORD), json!({ "riot_id": "  Renamed  " }))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, players) = call(&state, get_req("/api/players")).await;
+        assert!(players.as_array().unwrap().iter().any(|p| p["riot_id"] == "Renamed"));
+        // a clash with another player (names ignore case) and an empty name are refused
+        let clash = json!({ "riot_id": "renamed" });
+        let other = format!("/api/admin/players/{}/rename", ids[1]);
+        assert_eq!(call(&state, post_json(&other, Some(PASSWORD), clash)).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&state, post_json(&other, Some(PASSWORD), json!({ "riot_id": " " }))).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(call(&state, post_json("/api/admin/players/99999/rename", Some(PASSWORD), json!({ "riot_id": "X" }))).await.0, StatusCode::NOT_FOUND);
     }
 }
