@@ -217,6 +217,7 @@ async fn handle_serve(pool: SqlitePool, config: config::Config) {
         bot: bot_client(&config),
         queue_channel: config.queue_channel.clone(),
         season: config.season,
+        since: config.since,
         boards_cache: tokio::sync::Mutex::new(None),
     });
 

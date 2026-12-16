@@ -42,7 +42,7 @@ pub async fn run(state: Shared, every: Duration) {
 
 async fn poll_once(state: &Shared, last_skips: &mut Vec<String>, last_other: &mut usize) -> Result<(), String> {
     let Some(bot) = state.bot.as_ref() else { return Ok(()) };
-    let since = since_for_next_poll(&state.pool).await.map_err(|e| e.to_string())?;
+    let since = since_for_next_poll(&state.pool).await.map_err(|e| e.to_string())?.max(state.since);
     let matches = bot.fetch_matches_since(since).await.map_err(|e| format!("{:?}", e))?;
     let summary = sync::import_matches(&state.pool, matches, state.season).await.map_err(|e| e.to_string())?;
     if summary.imported > 0 || summary.registered > 0 {

@@ -13,6 +13,8 @@ pub struct Config {
     pub season: Option<i64>,
     /// Minutes between automatic checks of the bot for new games; 0 turns it off.
     pub auto_import_minutes: u64,
+    /// Bot games before this moment (unix seconds, from INHOUSE_SINCE=YYYY-MM-DD, UTC) are ignored; 0 = no limit.
+    pub since: i64,
 }
 
 fn present(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -37,6 +39,10 @@ impl Config {
                 .map_err(|_| format!("AUTO_IMPORT_MINUTES must be a whole number (0 turns it off), got {:?}", text))?,
             None => 5,
         };
+        let since = match present(&lookup, "INHOUSE_SINCE") {
+            Some(text) => crate::bot::parse_since(&text).map_err(|e| format!("INHOUSE_SINCE: {}", e))?,
+            None => 0,
+        };
         Ok(Config {
             database_path: present(&lookup, "DATABASE_PATH")
                 .unwrap_or_else(|| "tracker.db".to_string()),
@@ -50,6 +56,7 @@ impl Config {
             queue_channel: present(&lookup, "INHOUSE_QUEUE_CHANNEL"),
             season,
             auto_import_minutes,
+            since,
         })
     }
 
@@ -123,6 +130,13 @@ mod tests {
         assert_eq!(load(&[("AUTO_IMPORT_MINUTES", "0")]).unwrap().auto_import_minutes, 0);
         assert!(load(&[("AUTO_IMPORT_MINUTES", "often")]).is_err());
         assert!(load(&[("AUTO_IMPORT_MINUTES", "-1")]).is_err());
+    }
+
+    #[test]
+    fn a_start_date_can_limit_which_bot_games_count() {
+        assert_eq!(load(&[]).unwrap().since, 0);
+        assert_eq!(load(&[("INHOUSE_SINCE", "2026-12-16")]).unwrap().since, 1_797_379_200);
+        assert!(load(&[("INHOUSE_SINCE", "16/12/2026")]).is_err());
     }
 
     #[test]
