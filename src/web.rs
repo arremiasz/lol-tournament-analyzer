@@ -41,6 +41,7 @@ pub type Shared = Arc<AppState>;
 pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/logo.png", get(logo))
         .route("/api/health", get(health))
         .route("/api/standings", get(standings))
         .route("/api/boards", get(boards_route))
@@ -129,7 +130,7 @@ async fn players(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!(
         cards
             .iter()
-            .map(|c| json!({ "id": c.id, "riot_id": c.riot_id, "avatar_url": c.avatar_url }))
+            .map(|c| json!({ "id": c.id, "riot_id": c.riot_id, "avatar_url": c.avatar_url, "seed_mmr": c.seed_mmr }))
             .collect::<Vec<_>>()
     )))
 }
@@ -159,6 +160,15 @@ async fn history_route(State(state): State<Shared>) -> Result<Json<Value>, ApiEr
             "performance": series_json(&h.performance),
         },
     })))
+}
+
+/// The server's emblem, built into the program like the page itself.
+async fn logo() -> Response {
+    (
+        [("content-type", "image/png"), ("cache-control", "public, max-age=86400")],
+        include_bytes!("logo.png").as_slice(),
+    )
+        .into_response()
 }
 
 async fn health() -> Json<Value> {
@@ -450,13 +460,11 @@ async fn screenshot(
     Ok(Json(review_json(&review, &roster)))
 }
 
-/// The saved screenshot. Only the owner sees these, so the page fetches it with the key and shows a local copy.
+/// The saved screenshot. Anyone with the link to the site can view these, like the rest of the reads.
 async fn screenshot_image(
     State(state): State<Shared>,
-    headers: HeaderMap,
     Path(bot_game_id): Path<String>,
 ) -> Result<Response, ApiError> {
-    authorize(&state, &headers)?;
     match db::get_screenshot(&state.pool, &bot_game_id).await? {
         Some((media_type, bytes)) => Ok((
             [
@@ -1050,16 +1058,30 @@ mod tests {
     // --- the new public pages and the key check ---
 
     #[tokio::test]
-    async fn screenshots_are_not_public() {
+    async fn viewers_can_open_screenshots_but_not_upload_them() {
         let (_d, state, _) = setup().await;
         call(&state, multipart_request("/api/games/g1/screenshot", Some(PASSWORD), PNG_HEAD)).await;
-        let (status, _) = call(&state, get_req("/api/games/g1/screenshot")).await;
-        assert_eq!(status, StatusCode::UNAUTHORIZED);
-        let wrong = Request::get("/api/games/g1/screenshot")
-            .header("authorization", "Bearer nope-nope")
-            .body(Body::empty())
-            .unwrap();
-        assert_eq!(call(&state, wrong).await.0, StatusCode::UNAUTHORIZED);
+        let response = router(state.clone()).oneshot(get_req("/api/games/g1/screenshot")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(call(&state, multipart_request("/api/games/g1/screenshot", None, PNG_HEAD)).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_emblem_is_served_as_a_png() {
+        let (_d, state, _) = setup().await;
+        let response = router(state.clone()).oneshot(get_req("/logo.png")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/png");
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&bytes[..4], &[0x89, b'P', b'N', b'G']);
+    }
+
+    #[tokio::test]
+    async fn players_carry_the_mmr_they_started_at() {
+        let (_d, state, _) = setup().await;
+        let (_, body) = call(&state, get_req("/api/players")).await;
+        // the test games give some players an MMR before their first game
+        assert!(body.as_array().unwrap().iter().all(|p| p.get("seed_mmr").is_some()));
     }
 
     #[tokio::test]

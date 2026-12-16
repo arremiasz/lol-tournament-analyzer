@@ -8,13 +8,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;700;800&family=Hanken+Grotesk:wght@400;500;600;700&family=Martian+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<title>In-House League ledger</title>
+<title>A.S.S. · Albanian Super Server</title>
+<link rel="icon" type="image/png" href="/logo.png">
 <style>
 
 :root {
   color-scheme: dark;
-  --bg: #090c10; --panel: #0e1319; --panel2: #151c25; --text: #ece6d8; --muted: #8a8f96; --line: #232b35; --line2: #34404d;
-  --accent: #d9a548; --accent2: #3fd0c9; --accent-ink: #14100a;
+  --bg: #090c10; --panel: #0e1319; --panel2: #151c25; --text: #f1ece6; --muted: #8a8f96; --line: #232b35; --line2: #34404d;
+  --accent: #f03238; --accent2: #ffffff; --accent-ink: #ffffff;
   --blue: #5aa2ff; --red: #ff6b5e; --good: #5fd49a; --warn: #e5b04f; --bad: #ff6b5e;
   --warn-bg: #2d2412; --bad-bg: #351a19; --good-bg: #12291f; --field: #0a0e13;
   --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
@@ -25,19 +26,24 @@
 html { background: var(--bg); }
 body { margin: 0; color: var(--text); font: 15px/1.5 var(--body); min-height: 100vh;
   background:
-    radial-gradient(1100px 420px at 78% -80px, rgba(217,165,72,.16), transparent 70%),
-    radial-gradient(900px 500px at -10% 12%, rgba(63,208,201,.09), transparent 70%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cpath d='M28 2 54 17v30L28 62 2 47V17zM28 62v35M0 97l28-15 28 15' fill='none' stroke='%23ffffff' stroke-opacity='.035'/%3E%3C/svg%3E"),
+    radial-gradient(1100px 420px at 78% -80px, rgba(238,43,47,.16), transparent 70%),
+    radial-gradient(900px 500px at -10% 12%, rgba(238,43,47,.07), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 28 49'%3E%3Cpath fill='%23ffffff' fill-opacity='.04' fill-rule='evenodd' d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9v12.7l10.99 6.34 11-6.35V17.9l-11-6.34L3 17.9zM0 15l12.98-7.5V0h-2v6.35L0 12.69v2.3zm0 18.5L12.98 41v8h-2v-6.85L0 35.81v-2.3zM15 0v7.5L27.99 15H28v-2.31h-.01L17 6.35V0h-2zm0 49v-8l12.99-7.5H28v2.31h-.01L17 42.15V49h-2z'/%3E%3C/svg%3E"),
     var(--bg);
   background-attachment: fixed; }
 a { color: var(--accent); }
+body::after { content: ""; position: fixed; right: -90px; bottom: -90px; width: 460px; height: 460px; background: url(/logo.png) center/contain no-repeat;
+  opacity: .045; pointer-events: none; z-index: 0; border-radius: 50%; mix-blend-mode: screen; }
+header, main, footer { position: relative; z-index: 1; }
+header { position: sticky; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 
 /* ---- the top: wordmark, a nav with a gliding marker, and a scrolling results ticker ---- */
 header { position: sticky; top: 0; z-index: 20; background: rgba(9,12,16,.9); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line2); }
 .bar { display: flex; align-items: stretch; gap: 8px 28px; padding: 0 18px; max-width: 1280px; margin: 0 auto; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: var(--text); text-decoration: none; }
-.brand svg { width: 30px; height: 34px; flex: none; filter: drop-shadow(0 0 10px rgba(217,165,72,.45)); }
+.brand img { width: 44px; height: 44px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(238,43,47,.5), 0 0 18px rgba(238,43,47,.35); transition: transform .5s cubic-bezier(.3,1.6,.5,1); }
+.brand:hover img { transform: rotate(-8deg) scale(1.08); }
 .brand .w1 { font: 800 25px/0.9 var(--display); letter-spacing: 2px; text-transform: uppercase; }
 .brand .w2 { font: 500 9.5px/1 var(--mono); letter-spacing: 2.4px; color: var(--accent); text-transform: uppercase; margin-top: 4px; }
 nav { position: relative; display: flex; flex-wrap: wrap; flex: 1; align-items: stretch; }
@@ -48,7 +54,7 @@ nav a:hover { color: var(--text); }
 nav a:hover i { color: var(--accent); }
 nav a.on { color: var(--text); }
 nav a.on i { color: var(--accent); }
-nav .mark { position: absolute; bottom: -1px; left: 0; height: 3px; width: 40px; background: var(--accent); box-shadow: 0 0 14px var(--accent), 0 -10px 22px -4px rgba(217,165,72,.5);
+nav .mark { position: absolute; bottom: -1px; left: 0; height: 3px; width: 40px; background: var(--accent); box-shadow: 0 0 14px var(--accent), 0 -10px 22px -4px rgba(238,43,47,.5);
   transition: transform .45s cubic-bezier(.7,0,.2,1), width .45s cubic-bezier(.7,0,.2,1); pointer-events: none;
   clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 6px 100%); }
 .adminbar { display: flex; gap: 10px; align-items: center; font: 500 11px var(--mono); letter-spacing: 1px; color: var(--good); text-transform: uppercase; }
@@ -59,10 +65,12 @@ nav .mark { position: absolute; bottom: -1px; left: 0; height: 3px; width: 40px;
 .ticker span { padding: 0 22px; text-transform: uppercase; }
 .ticker span b { color: var(--text); font-weight: 600; }
 .ticker span em { font-style: normal; }
+.ticker span { display: inline-block; }
 .ticker span::after { content: "◆"; color: var(--accent); margin-left: 44px; font-size: 8px; vertical-align: 1px; }
 @keyframes ticker { to { transform: translateX(-50%); } }
 
-main { padding: 22px 18px 60px; max-width: 1280px; margin: 0 auto; }
+footer { text-align: center; padding: 26px 18px 40px; font: 500 11px var(--mono); letter-spacing: 1.4px; text-transform: uppercase; color: var(--line2); }
+main { padding: 22px 18px 40px; max-width: 1280px; margin: 0 auto; }
 main > * { animation: rise .6s cubic-bezier(.2,.7,.2,1) both; }
 main > *:nth-child(2) { animation-delay: .07s; } main > *:nth-child(3) { animation-delay: .14s; }
 main > *:nth-child(4) { animation-delay: .21s; } main > *:nth-child(5) { animation-delay: .28s; } main > *:nth-child(n+6) { animation-delay: .35s; }
@@ -93,7 +101,7 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr { transition: background .15s; }
-tbody tr:hover td { background: rgba(217,165,72,.07); }
+tbody tr:hover td { background: rgba(238,43,47,.07); }
 tbody tr:hover td:first-child { box-shadow: inset 3px 0 var(--accent); }
 th { color: var(--muted); font: 700 13px var(--display); letter-spacing: 1.4px; text-transform: uppercase; white-space: nowrap; }
 th.sort { cursor: pointer; user-select: none; }
@@ -123,16 +131,20 @@ ul.plain { margin: 4px 0; padding-left: 20px; }
 .av { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%;
   background: var(--panel2); color: var(--muted); font-weight: 700; overflow: hidden; vertical-align: middle; }
 .av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.who .crest { width: 22px; height: 22px; flex: none; object-fit: contain; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+.who .av { flex: none; }
 .who span.nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* home */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: 12px; margin-bottom: 14px; }
-.tile { color: inherit; text-decoration: none; display: block; margin: 0; padding: 14px 16px; }
+.tile { min-width: 0; overflow: hidden; color: inherit; text-decoration: none; display: block; margin: 0; padding: 14px 16px; }
 a.tile { transition: transform .2s, border-color .2s; }
 a.tile:hover { transform: translateY(-3px); border-color: var(--accent); }
 .tile .k { font: 500 10px var(--mono); color: var(--accent); text-transform: uppercase; letter-spacing: 1.6px; }
-.tile .v { font: 800 32px/1.1 var(--display); letter-spacing: .5px; margin-top: 8px; text-transform: uppercase; }
+.tile .v { font: 800 30px/1.1 var(--display); letter-spacing: .5px; margin-top: 8px; text-transform: uppercase; min-width: 0; }
+.tile .v .who { max-width: 100%; }
+.tile .v .nm { font-size: clamp(18px, 2.2vw, 30px); }
 .tile .v .who { gap: 10px; } .tile .v .av { width: 30px !important; height: 30px !important; }
 .tile .s { font: 500 11px var(--mono); color: var(--muted); margin-top: 4px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
@@ -148,18 +160,25 @@ a.tile:hover { transform: translateY(-3px); border-color: var(--accent); }
 .cardhead a { font: 500 11px var(--mono); letter-spacing: 1px; text-transform: uppercase; text-decoration: none; }
 .cardhead a:hover { text-decoration: underline; }
 
+.lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.82); display: flex; align-items: center; justify-content: center; padding: 18px; animation: rise .25s both; }
+.lbcard { background: var(--panel); border: 1px solid var(--accent); max-width: min(1500px, 100%); max-height: 100%; overflow: auto; padding: 14px; }
+.lbcard img { display: block; max-width: 100%; height: auto; }
+
 /* graph */
 .graphtools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin: 12px 0 8px; }
 .seg { display: inline-flex; gap: 2px; }
 .seg button { background: transparent; color: var(--muted); padding: 7px 14px; font-size: 14px; box-shadow: inset 0 -2px var(--line); clip-path: none; }
 .seg button:hover:not(:disabled) { color: var(--text); transform: none; filter: none; }
-.seg button.on { color: var(--text); box-shadow: inset 0 -3px var(--accent); background: linear-gradient(0deg, rgba(217,165,72,.14), transparent); }
+.seg button.on { color: var(--text); box-shadow: inset 0 -3px var(--accent); background: linear-gradient(0deg, rgba(238,43,47,.14), transparent); }
 .graphhost { position: relative; touch-action: pan-y; }
 .graphhost svg { display: block; width: 100%; }
 .tip { position: absolute; pointer-events: none; background: #05080b; border: 1px solid var(--accent); padding: 10px 12px;
-  min-width: 190px; max-width: 260px; box-shadow: 0 10px 30px rgba(0,0,0,.6); z-index: 5; font-size: 13px; }
+  min-width: 210px; max-width: 280px; box-shadow: 0 10px 30px rgba(0,0,0,.6); z-index: 5; font-size: 13px; }
 .tip .t { color: var(--muted); font: 500 10px/1.4 var(--mono); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 7px; }
-.tip .big { font: 800 38px/1 var(--display); margin: 6px 0 2px; }
+.tip .trow { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; align-items: center; padding: 6px 0 6px 8px; border-left: 3px solid var(--c); margin-top: 6px; }
+.tip .trow .tv { font: 800 24px/1 var(--display); color: var(--c); }
+.tip .trow .ts { grid-column: 1 / -1; font: 500 10px var(--mono); }
+.tip .trow:not(.first) { opacity: .85; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 4px; border: 1px solid var(--line2); border-radius: 99px; background: transparent;
   color: var(--text); font: 600 12px var(--body); letter-spacing: 0; text-transform: none; clip-path: none; }
@@ -209,9 +228,9 @@ ul.plain { margin: 4px 0; padding-left: 20px; }
 <body>
 <header>
   <div class="bar">
-    <a class="brand" href="#home" aria-label="In-house League, home">
-      <svg viewBox="0 0 30 34" aria-hidden="true"><path d="M15 1 28 8.5v17L15 33 2 25.5v-17z" fill="none" stroke="#d9a548" stroke-width="2"/><path d="M15 9l6.5 3.8v7.4L15 24l-6.5-3.8v-7.4z" fill="#d9a548"/><path d="M15 1v8M28 8.5l-6.5 4.3M2 8.5l6.5 4.3" stroke="#d9a548" stroke-width="1.2"/></svg>
-      <span><div class="w1">In-House</div><div class="w2">League ledger</div></span>
+    <a class="brand" href="#home" aria-label="A.S.S. Albanian Super Server, home">
+      <img src="/logo.png" alt="" width="44" height="44">
+      <span><div class="w1">A.S.S.</div><div class="w2">Albanian Super Server</div></span>
     </a>
     <nav id="nav"></nav>
     <div class="adminbar" id="adminbar"></div>
@@ -219,6 +238,7 @@ ul.plain { margin: 4px 0; padding-left: 20px; }
   <div class="ticker" id="ticker" hidden><div class="track" id="track"></div></div>
 </header>
 <main id="view"></main>
+<footer>Two heads, ten players, one winner. · Built like a bunker.</footer>
 
 <script>
 "use strict";
@@ -327,9 +347,27 @@ function avatar(card, size, fallbackName) {
   }
   return box;
 }
+// ranked mini-crest for the MMR a player started at (400 per tier, 100 per division; 2800+ is apex)
+const TIERS = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond"];
+const DIVS = ["IV", "III", "II", "I"];
+function tierFor(mmr) {
+  if (mmr === null || mmr === undefined) return null;
+  if (mmr >= 2800) return { tier: "master", label: "Master+" };
+  const m = Math.max(0, mmr), t = Math.min(6, Math.floor(m / 400));
+  return { tier: TIERS[t], label: TIERS[t][0].toUpperCase() + TIERS[t].slice(1) + " " + DIVS[Math.min(3, Math.floor((m - t * 400) / 100))] };
+}
+function crest(card, size) {
+  const t = card ? tierFor(card.seed_mmr) : null;
+  if (!t) return null;
+  const img = el("img", { class: "crest", src: "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/" + t.tier + ".png",
+    alt: t.label, title: "Started at " + t.label + " (" + card.seed_mmr + " MMR)", loading: "lazy", referrerpolicy: "no-referrer" });
+  if (size) { img.style.width = size + "px"; img.style.height = size + "px"; }
+  img.addEventListener("error", () => img.remove());
+  return img;
+}
 function who(riotId) {
   const card = cardByName[riotId];
-  return el("span", { class: "who", title: riotId }, avatar(card, 24, riotId), el("span", { class: "nm", text: shortName(riotId) }));
+  return el("span", { class: "who", title: riotId }, avatar(card, 24, riotId), el("span", { class: "nm", text: shortName(riotId) }), crest(card));
 }
 
 // ---------- champion suggestions (admin review page only; typing any name still works) ----------
@@ -392,23 +430,37 @@ function renderNav(current) {
 }
 window.addEventListener("resize", placeMark);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeMark);
-// results ticker under the nav: newest games first, doubled so the loop is seamless
+// results ticker under the nav. One set of items is repeated until it is wider than the screen, then the
+// whole strip is doubled so sliding it half way looks like an endless loop, even with only a few games.
+let tickerItems = [];
+function fillTicker() {
+  const track = document.getElementById("track"), box = document.getElementById("ticker");
+  if (!tickerItems.length) return;
+  track.style.animation = "none";
+  track.replaceChildren(...tickerItems.map(n => n.cloneNode(true)));
+  const one = track.scrollWidth || 1;
+  const reps = Math.max(1, Math.ceil((box.clientWidth + 40) / one));
+  const set = [];
+  for (let i = 0; i < reps; i++) tickerItems.forEach(n => set.push(n.cloneNode(true)));
+  track.replaceChildren(...set, ...set.map(n => n.cloneNode(true)));
+  track.style.animation = "";
+  track.style.animationDuration = Math.max(20, (track.scrollWidth / 2) / 45) + "s";   // about 45px a second
+}
 async function loadTicker() {
   try {
     const all = await api("/api/games"), total = all.length, games = all.slice(0, 12);
     if (!games.length) return;
-    const items = games.map((g, i) => el("span", {}, el("b", { text: "G" + (total - i) }), " ", el("em", { style: "color:" + (g.winning_team === "Blue" ? "var(--blue)" : "var(--red)"), text: g.winning_team + " side won" }), " · " + (fmtDuration(g.duration_seconds) || "—") + " · " + fmtDate(g.played_at)));
-    const track = document.getElementById("track");
-    track.replaceChildren(...items, ...items.map(n => n.cloneNode(true)));
-    track.style.animationDuration = Math.max(30, items.length * 7) + "s";
+    tickerItems = games.map((g, i) => el("span", {}, el("b", { text: "G" + (total - i) }), " ", el("em", { style: "color:" + (g.winning_team === "Blue" ? "var(--blue)" : "var(--red)"), text: g.winning_team + " side won" }), " · " + (fmtDuration(g.duration_seconds) || "—") + " · " + fmtDate(g.played_at)));
     document.getElementById("ticker").hidden = false;
+    fillTicker();
+    let t = null; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(fillTicker, 250); });
   } catch (e) {}
 }
 async function route() {
   const hash = location.hash.slice(1) || "home";
   const [page, arg] = hash.split("/");
   renderNav(page === "review" ? "games" : page);
-  put(view, el("p", { class: "muted" }, el("span", { class: "spinner" }), "Loading…"));
+  put(view, el("p", { class: "muted" }, el("span", { class: "spinner" }), "Opening the bunker…"));
   window.scrollTo(0, 0);
   try {
     if (page === "review") await renderReview(decodeURIComponent(arg || ""));
@@ -619,7 +671,7 @@ function buildGraph(H) {
     for (let i = 0; i <= T; i += every) axis.append(svg("text", { x: x(i), y: Ht - 8, "text-anchor": "middle", text: i === 0 ? "Start" : "G" + i }));
     root2.append(axis);
     // group average (value mode only)
-    if (ui.mode === "value") root2.append(svg("path", { d: smoothPath(avg.map((v, i) => [x(i), y(v)])), fill: "none", stroke: "#d9a548", "stroke-width": 1.5, "stroke-dasharray": "2 6", "stroke-linecap": "round", opacity: .8 }));
+    if (ui.mode === "value") root2.append(svg("path", { d: smoothPath(avg.map((v, i) => [x(i), y(v)])), fill: "none", stroke: "#ee2b2f", "stroke-width": 1.5, "stroke-dasharray": "2 6", "stroke-linecap": "round", opacity: .8 }));
 
     const paths = [], heads = [];
     const order = list.map((s, k) => k);
@@ -657,9 +709,11 @@ function buildGraph(H) {
       const r = root2.getBoundingClientRect();
       const px = (e.clientX - r.left) * (W / r.width), py = (e.clientY - r.top) * (Ht / r.height);
       const i = Math.max(0, Math.min(T, Math.round(((px - M.l) / pw) * T)));
-      let best = 0, bd = Infinity;
-      list.forEach((s, k) => { const d = Math.abs(yAt(k, i) - py); if (d < bd) { bd = d; best = k; } });
-      ui.hover = { k: best, i, mx: e.clientX - r.left, my: e.clientY - r.top, width: r.width };
+      const dist = list.map((s, k) => [k, Math.abs(yAt(k, i) - py)]).sort((a, b) => a[1] - b[1]);
+      const best = dist[0][0];
+      // every line within a few pixels of the cursor counts, so lines stacked on top of each other are all reachable
+      const near = dist.filter(([, d], n) => n === 0 || d <= 12).map(([k]) => k);
+      ui.hover = { k: best, near, i, mx: e.clientX - r.left, my: e.clientY - r.top, width: r.width };
       applyStyles(); showTip();
     };
     hit.addEventListener("pointermove", move);
@@ -675,7 +729,8 @@ function buildGraph(H) {
 
   function focusSet() {
     const f = new Set(ui.pinned);
-    if (ui.hover) f.add(hoverBits.list[ui.hover.k].player_id);
+    if (ui.hover) ui.hover.near.forEach(k => f.add(hoverBits.list[k].player_id));
+    if (ui.legendHover) f.add(ui.legendHover);
     return f;
   }
   function applyStyles() {
@@ -705,18 +760,24 @@ function buildGraph(H) {
   }
   function showTip() {
     if (!ui.hover) { tip.style.display = "none"; return; }
-    const { k, i } = ui.hover, s = hoverBits.list[k], card = cards[s.player_id], v = s.values[i];
-    const metric = parts.metric;
+    const { i } = ui.hover, metric = parts.metric;
     const game = i > 0 ? H.games[i - 1] : null;
-    const played = game ? game.player_ids.includes(s.player_id) : false;
-    const prev = i > 0 ? s.values[i - 1] : null;
-    const delta = prev === null ? null : v - prev;
-    put(tip,
-      el("div", { class: "t", text: game ? "After game " + i + " · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" : "Start of the season" }),
-      el("div", { class: "who" }, avatar(card, 26, "?"), el("b", { text: card ? shortName(card.riot_id) : "Player " + s.player_id })),
-      el("div", { class: "big", style: "color:" + colorFor(s.player_id), text: ui.mode === "rank" ? "#" + parts.ranks[k][i] : metric.fmt(v) }),
-      el("div", { class: "muted", text: ui.mode === "rank" ? metric.tab + " " + metric.fmt(v) : "#" + parts.ranks[k][i] + " of " + parts.N }),
-      game ? el("div", { class: played ? "" : "muted", text: played ? (delta === 0 ? "Played this game · no change" : "Played this game · " + signed(delta, ui.metric === "mmr" || ui.metric === "vs_seed" ? 0 : 1)) : "Sat this game out" }) : null);
+    // the lines under the cursor first (closest first), then any pinned lines
+    const ks = [...ui.hover.near];
+    hoverBits.list.forEach((s, k) => { if (ui.pinned.has(s.player_id) && !ks.includes(k)) ks.push(k); });
+    const shown = ks.slice(0, 7);
+    const dp = ui.metric === "mmr" || ui.metric === "vs_seed" ? 0 : 1;
+    const rowFor = (k, n) => {
+      const s = hoverBits.list[k], card = cards[s.player_id], v = s.values[i];
+      const played = game ? game.player_ids.includes(s.player_id) : false, delta = i > 0 ? v - s.values[i - 1] : null;
+      return el("div", { class: "trow" + (n === 0 ? " first" : ""), style: "--c:" + colorFor(s.player_id) },
+        el("div", { class: "who" }, avatar(card, 22, "?"), el("b", { class: "nm", text: card ? shortName(card.riot_id) : "Player " + s.player_id }), crest(card, 18)),
+        el("div", { class: "tv", text: ui.mode === "rank" ? "#" + parts.ranks[k][i] : metric.fmt(v) }),
+        el("div", { class: "ts muted", text: (ui.mode === "rank" ? metric.tab + " " + metric.fmt(v) : "#" + parts.ranks[k][i] + " of " + parts.N) +
+          (game ? " · " + (played ? (delta === 0 ? "played, no change" : "played " + signed(delta, dp)) : "sat out") : "") }));
+    };
+    put(tip, el("div", { class: "t", text: game ? "After game " + i + " · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" : "Start of the season" }),
+      shown.map(rowFor), ks.length > shown.length ? el("div", { class: "muted", style: "font-size:11px;margin-top:4px", text: "+" + (ks.length - shown.length) + " more under the cursor" }) : null);
     tip.style.display = "block";
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     let left = ui.hover.mx + 16; if (left + tw > ui.hover.width - 4) left = ui.hover.mx - tw - 16;
@@ -729,7 +790,8 @@ function buildGraph(H) {
       const card = cards[s.player_id];
       const chip = el("button", { class: "chip", "data-pid": s.player_id, style: "border-color:" + colorFor(s.player_id), title: "Click to pin this line",
         onclick: () => { ui.pinned.has(s.player_id) ? ui.pinned.delete(s.player_id) : ui.pinned.add(s.player_id); applyStyles(); },
-        onpointerenter: () => { const k = hoverBits.list.findIndex(x => x.player_id === s.player_id); if (k >= 0 && !ui.hover) { ui.legendHover = k; } },
+        onpointerenter: () => { ui.legendHover = s.player_id; applyStyles(); },
+        onpointerleave: () => { ui.legendHover = null; applyStyles(); },
       }, avatar(card, 20, "?"), shortName(card ? card.riot_id : "?"));
       return chip;
     }), ui.pinned.size ? el("button", { class: "ghost", style: "padding:3px 10px", onclick: () => { ui.pinned.clear(); applyStyles(); } }, "Clear") : null);
@@ -774,7 +836,19 @@ async function renderHome() {
     el("div", { class: "grid2" }, miniBoard(BOARDS.standings, data), miniBoard(BOARDS.performance, data), miniBoard(BOARDS.mvp, data), miniBoard(BOARDS.vs_seed, data)),
     el("div", { class: "card" }, el("div", { class: "cardhead" }, el("h3", { text: "Recent games" }), el("a", { href: "#games" }, "All games →")),
       recent.length ? el("ul", { class: "mini" }, recent.map(g => el("li", {}, el("span", { class: "muted", text: fmtDate(g.played_at) }),
-        el("span", { text: g.winning_team + " won" }), el("span", { class: "val muted", text: fmtDuration(g.duration_seconds) })))) : el("p", { class: "muted", text: "No games yet." })));
+        el("span", { text: g.winning_team + " won" }), el("span", { class: "val muted", text: fmtDuration(g.duration_seconds) })))) : el("p", { class: "muted", text: "No games yet. Even the bunkers are empty." })));
+}
+
+// ---------- screenshot lightbox (anyone can open it) ----------
+function openShot(game) {
+  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const img = el("img", { src: "/api/games/" + encodeURIComponent(game.bot_game_id) + "/screenshot?v=" + game.screenshot_version, alt: "Post-game screenshot" });
+  const overlay = el("div", { class: "lightbox", onclick: e => { if (e.target === overlay) close(); } },
+    el("div", { class: "lbcard" }, el("div", { class: "row spread", style: "margin-bottom:8px" },
+      el("h3", { text: "Game · " + fmtDate(game.played_at) + " · " + game.winning_team + " won" }), el("button", { class: "ghost", onclick: close }, "Close")), img));
+  document.addEventListener("keydown", onKey);
+  document.body.append(overlay);
 }
 
 // ---------- games ----------
@@ -801,9 +875,11 @@ async function renderGames() {
     { label: "Length", num: true, get: g => g.duration_seconds, show: g => fmtDuration(g.duration_seconds) || null },
     { label: "Stats", asc: true, get: g => g.has_stats ? "entered" : "missing", show: g => el("span", { class: "badge" + (g.has_stats ? " done" : ""), text: g.has_stats ? "entered" : "missing" }) },
   ];
+  columns.push({ label: "Screenshot", asc: true, get: g => g.screenshot_version ? 1 : 0,
+    show: g => g.screenshot_version ? el("a", { href: "#", onclick: e => { e.preventDefault(); openShot(g); } }, "View") : el("span", { class: "muted", text: "—" }) });
   if (isAdmin) columns.push({ label: "", get: () => null, show: g => el("a", { href: "#review/" + encodeURIComponent(g.bot_game_id) }, g.has_stats ? "Edit stats" : "Add stats") });
   put(view, el("div", { class: "row spread" }, el("h2", { text: "Games" }), importBtn), out,
-    games.length === 0 ? msg("info", isAdmin ? "No games yet. Import them from the bot." : "No games yet.") :
+    games.length === 0 ? msg("info", isAdmin ? "No games yet. Import them from the bot." : "No games yet. Even the bunkers are empty.") :
     el("div", { class: "card" }, sortableTable(columns, rows, { col: 1, desc: true })));
 }
 

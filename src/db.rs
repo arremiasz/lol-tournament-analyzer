@@ -33,10 +33,18 @@ pub struct PlayerCard {
     pub id: i64,
     pub riot_id: String,
     pub avatar_url: Option<String>,
+    /// MMR before their first game, or the rank they were registered at. Used for the rank crest.
+    pub seed_mmr: Option<i64>,
 }
 
 pub async fn list_player_cards(pool: &SqlitePool) -> Result<Vec<PlayerCard>, sqlx::Error> {
-    let rows = sqlx::query("SELECT id, riot_id, avatar_url FROM players ORDER BY id")
+    let rows = sqlx::query(
+        "SELECT p.id, p.riot_id, p.avatar_url,
+                COALESCE((SELECT gp.mmr_before FROM game_players gp JOIN games g ON g.id = gp.game_id
+                          WHERE gp.player_id = p.id AND gp.mmr_before IS NOT NULL
+                          ORDER BY g.played_at, g.id LIMIT 1), p.seed_lp) AS seed_mmr
+         FROM players p ORDER BY p.id",
+    )
         .fetch_all(pool)
         .await?;
     let mut cards = Vec::new();
@@ -45,6 +53,7 @@ pub async fn list_player_cards(pool: &SqlitePool) -> Result<Vec<PlayerCard>, sql
             id: row.try_get("id")?,
             riot_id: row.try_get("riot_id")?,
             avatar_url: row.try_get("avatar_url")?,
+            seed_mmr: row.try_get("seed_mmr")?,
         });
     }
     Ok(cards)
