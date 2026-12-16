@@ -11,6 +11,21 @@ pub enum RegisterError {
     InvalidDiscordId(String),
 }
 
+/// A name to show on the site: 1 to 40 characters, no control characters.
+pub fn clean_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("The name is empty.".to_string());
+    }
+    if name.chars().count() > 40 {
+        return Err("The name is longer than 40 characters.".to_string());
+    }
+    if name.chars().any(|c| c.is_control()) {
+        return Err("The name has characters that cannot be shown.".to_string());
+    }
+    Ok(name.to_string())
+}
+
 pub async fn register_player(
     pool: &SqlitePool,
     riot_id: &str,
@@ -49,6 +64,16 @@ pub async fn register_player(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_are_trimmed_and_limited() {
+        assert_eq!(clean_name("  Alex#NA1 ").unwrap(), "Alex#NA1");
+        assert!(clean_name("   ").is_err());
+        assert!(clean_name(&"x".repeat(41)).is_err());
+        assert!(clean_name(&"x".repeat(40)).is_ok());
+        assert!(clean_name("bad\nname").is_err());
+    }
+
     use tempfile::TempDir;
 
     const DISCORD_A: &str = "123456789012345678";

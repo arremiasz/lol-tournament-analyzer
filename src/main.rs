@@ -1,5 +1,6 @@
 mod boards;
 mod champions;
+mod autosync;
 mod bot;
 mod config;
 mod db;
@@ -227,6 +228,15 @@ async fn handle_serve(pool: SqlitePool, config: config::Config) {
         }
     };
     println!("Listening on http://{}", config.bind_addr);
+    if config.auto_import_minutes > 0 && state.bot.is_some() {
+        println!("Checking the bot for new games every {} minute(s).", config.auto_import_minutes);
+        tokio::spawn(autosync::run(
+            state.clone(),
+            std::time::Duration::from_secs(config.auto_import_minutes * 60),
+        ));
+    } else {
+        println!("Automatic import is off; use the import button on the Games page.");
+    }
     if let Err(error) = axum::serve(listener, web::router(state)).await {
         println!("Server error: {}", error);
     }

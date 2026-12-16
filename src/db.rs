@@ -27,6 +27,51 @@ pub async fn add_player(
     Ok(result.last_insert_rowid())
 }
 
+/// When our newest game was played, if we have any.
+pub async fn latest_game_time(pool: &SqlitePool) -> Result<Option<i64>, sqlx::Error> {
+    let row = sqlx::query("SELECT MAX(played_at) AS latest FROM games").fetch_one(pool).await?;
+    row.try_get("latest")
+}
+
+/// A player as the owner's page shows them. Discord IDs only ever go to the owner.
+#[derive(Debug, PartialEq)]
+pub struct AdminPlayer {
+    pub id: i64,
+    pub riot_id: String,
+    pub discord_id: Option<String>,
+    pub games: i64,
+}
+
+pub async fn list_admin_players(pool: &SqlitePool) -> Result<Vec<AdminPlayer>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT p.id, p.riot_id, p.discord_id,
+                (SELECT COUNT(*) FROM game_players gp WHERE gp.player_id = p.id) AS games
+         FROM players p ORDER BY p.riot_id COLLATE NOCASE",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(AdminPlayer {
+            id: row.try_get("id")?,
+            riot_id: row.try_get("riot_id")?,
+            discord_id: row.try_get("discord_id")?,
+            games: row.try_get("games")?,
+        });
+    }
+    Ok(out)
+}
+
+/// Changes the name shown for a player. False if there is no such player.
+pub async fn rename_player(pool: &SqlitePool, id: i64, name: &str) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("UPDATE players SET riot_id = ? WHERE id = ?")
+        .bind(name)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// A player as the public pages show them. The Discord ID is never included.
 #[derive(Debug, PartialEq)]
 pub struct PlayerCard {
