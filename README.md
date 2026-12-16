@@ -24,7 +24,7 @@ database file.
 | Page | What it shows |
 | --- | --- |
 | **Home** | Summary tiles, the Twitch stream while the channel is live, the season graph, the top five of every board, recent games. |
-| **Standings** | The season ranking: win rate, nudged by games played. |
+| **Standings** | The season ranking: win rate, nudged by games played (score shown ×10). |
 | **Performance** | How each player played (KDA, kill participation, gold per minute) compared with others in the same role. |
 | **MVP** | MVP votes cast through the bot. |
 | **Vs seed** | MMR change compared with what the whole group gained after the same number of games. |
@@ -72,21 +72,23 @@ Two ideas are combined:
 A player needs **5 games to be ranked**. Fewer than that, they appear in a "provisional" group
 with an asterisk and no rank.
 
-Some values (score by wins and games played):
+**The site shows the score multiplied by 10** (a 48.9 appears as 489.0) on the Standings page,
+the home page and the Season score graph. This is only how it is displayed; the formula,
+the ranking and the API values are unchanged. The table lists both.
 
-| Record | Games | Score |
-| --- | --- | --- |
-| 0–0 | 0 | 30.0 |
-| 2–0 | 2 | 38.1 |
-| 5–0 | 5 | 48.9 |
-| 8–2 | 10 | 56.3 |
-| 12–3 | 15 | 68.0 |
-| 15–0 | 15 | 80.0 |
-| 20–10 | 30 | 62.5 |
-| 30–18 | 48 | 60.3 |
+| Record | Games | Score | Shown as |
+| --- | --- | --- | --- |
+| 0–0 | 0 | 30.0 | 300.0 |
+| 2–0 | 2 | 38.1 | 381.0 |
+| 5–0 | 5 | 48.9 | 489.0 |
+| 8–2 | 10 | 56.3 | 563.0 |
+| 12–3 | 15 | 68.0 | 680.0 |
+| 15–0 | 15 | 80.0 | 800.0 |
+| 20–10 | 30 | 62.5 | 625.0 |
+| 30–18 | 48 | 60.3 | 603.0 |
 
-The score can never reach 100, even for a perfect record, because the prior always holds a
-little weight back. It is meant for ranking, not for reading as a percentage.
+The score can never reach 100 (1000 as shown), even for a perfect record, because the prior
+always holds a little weight back. It is meant for ranking, not for reading as a percentage.
 
 **Ties.** Two players are tied when they have the same score **and** the same number of
 games. Tied players share a rank (competition ranking: 1, 2, 2, 4) and show it as `T-2`.
