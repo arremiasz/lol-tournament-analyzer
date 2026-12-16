@@ -38,13 +38,18 @@ impl Config {
             None => None,
         };
         let auto_import_minutes = match present(&lookup, "AUTO_IMPORT_MINUTES") {
-            Some(text) => text
-                .parse::<u64>()
-                .map_err(|_| format!("AUTO_IMPORT_MINUTES must be a whole number (0 turns it off), got {:?}", text))?,
+            Some(text) => text.parse::<u64>().map_err(|_| {
+                format!(
+                    "AUTO_IMPORT_MINUTES must be a whole number (0 turns it off), got {:?}",
+                    text
+                )
+            })?,
             None => 5,
         };
         let since = match present(&lookup, "INHOUSE_SINCE") {
-            Some(text) => crate::bot::parse_since(&text).map_err(|e| format!("INHOUSE_SINCE: {}", e))?,
+            Some(text) => {
+                crate::bot::parse_since(&text).map_err(|e| format!("INHOUSE_SINCE: {}", e))?
+            }
             None => 0,
         };
         Ok(Config {
@@ -63,7 +68,8 @@ impl Config {
             since,
             twitch_client_id: present(&lookup, "TWITCH_CLIENT_ID"),
             twitch_client_secret: present(&lookup, "TWITCH_CLIENT_SECRET"),
-            twitch_channel: present(&lookup, "TWITCH_CHANNEL").unwrap_or_else(|| "space__spaghetti".to_string()),
+            twitch_channel: present(&lookup, "TWITCH_CHANNEL")
+                .unwrap_or_else(|| "space__spaghetti".to_string()),
         })
     }
 
@@ -133,8 +139,18 @@ mod tests {
     #[test]
     fn automatic_import_defaults_to_every_five_minutes_and_can_be_changed_or_turned_off() {
         assert_eq!(load(&[]).unwrap().auto_import_minutes, 5);
-        assert_eq!(load(&[("AUTO_IMPORT_MINUTES", " 10 ")]).unwrap().auto_import_minutes, 10);
-        assert_eq!(load(&[("AUTO_IMPORT_MINUTES", "0")]).unwrap().auto_import_minutes, 0);
+        assert_eq!(
+            load(&[("AUTO_IMPORT_MINUTES", " 10 ")])
+                .unwrap()
+                .auto_import_minutes,
+            10
+        );
+        assert_eq!(
+            load(&[("AUTO_IMPORT_MINUTES", "0")])
+                .unwrap()
+                .auto_import_minutes,
+            0
+        );
         assert!(load(&[("AUTO_IMPORT_MINUTES", "often")]).is_err());
         assert!(load(&[("AUTO_IMPORT_MINUTES", "-1")]).is_err());
     }
@@ -142,7 +158,10 @@ mod tests {
     #[test]
     fn a_start_date_can_limit_which_bot_games_count() {
         assert_eq!(load(&[]).unwrap().since, 0);
-        assert_eq!(load(&[("INHOUSE_SINCE", "2026-12-16")]).unwrap().since, 1_797_379_200);
+        assert_eq!(
+            load(&[("INHOUSE_SINCE", "2026-12-16")]).unwrap().since,
+            1_797_379_200
+        );
         assert!(load(&[("INHOUSE_SINCE", "16/12/2026")]).is_err());
     }
 

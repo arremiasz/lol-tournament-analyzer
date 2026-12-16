@@ -6,12 +6,17 @@
 pub fn competition_ranks<T>(items: &[T], level: impl Fn(&T, &T) -> bool) -> Vec<(usize, bool)> {
     let mut ranks: Vec<usize> = Vec::with_capacity(items.len());
     for i in 0..items.len() {
-        let rank = if i > 0 && level(&items[i - 1], &items[i]) { ranks[i - 1] } else { i + 1 };
+        let rank = if i > 0 && level(&items[i - 1], &items[i]) {
+            ranks[i - 1]
+        } else {
+            i + 1
+        };
         ranks.push(rank);
     }
     (0..items.len())
         .map(|i| {
-            let shared = (i > 0 && ranks[i - 1] == ranks[i]) || (i + 1 < items.len() && ranks[i + 1] == ranks[i]);
+            let shared = (i > 0 && ranks[i - 1] == ranks[i])
+                || (i + 1 < items.len() && ranks[i + 1] == ranks[i]);
             (ranks[i], shared)
         })
         .collect()
@@ -35,7 +40,18 @@ mod tests {
     #[test]
     fn level_players_share_a_rank_and_the_next_one_skips() {
         let r = competition_ranks(&[9, 7, 7, 7, 5, 4, 4], |a, b| a == b);
-        assert_eq!(r, [(1, false), (2, true), (2, true), (2, true), (5, false), (6, true), (6, true)]);
+        assert_eq!(
+            r,
+            [
+                (1, false),
+                (2, true),
+                (2, true),
+                (2, true),
+                (5, false),
+                (6, true),
+                (6, true)
+            ]
+        );
     }
 
     #[test]
