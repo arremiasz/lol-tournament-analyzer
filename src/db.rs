@@ -42,12 +42,15 @@ pub struct AdminPlayer {
     pub riot_id: String,
     pub discord_id: Option<String>,
     pub games: i64,
+    /// MVP votes the owner added (or took away) by hand, on top of what the bot counts.
+    pub mvp_adjust: i64,
 }
 
 pub async fn list_admin_players(pool: &SqlitePool) -> Result<Vec<AdminPlayer>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT p.id, p.riot_id, p.discord_id,
-                (SELECT COUNT(*) FROM game_players gp WHERE gp.player_id = p.id) AS games
+                (SELECT COUNT(*) FROM game_players gp WHERE gp.player_id = p.id) AS games,
+                p.mvp_adjust
          FROM players p ORDER BY p.riot_id COLLATE NOCASE",
     )
     .fetch_all(pool)
@@ -59,7 +62,30 @@ pub async fn list_admin_players(pool: &SqlitePool) -> Result<Vec<AdminPlayer>, s
             riot_id: row.try_get("riot_id")?,
             discord_id: row.try_get("discord_id")?,
             games: row.try_get("games")?,
+            mvp_adjust: row.try_get("mvp_adjust")?,
         });
+    }
+    Ok(out)
+}
+
+/// Sets the hand-made MVP vote adjustment for a player. False if there is no such player.
+pub async fn set_mvp_adjust(pool: &SqlitePool, id: i64, adjust: i64) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("UPDATE players SET mvp_adjust = ? WHERE id = ?")
+        .bind(adjust)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Every player with a non-zero MVP adjustment, by name.
+pub async fn mvp_adjustments(pool: &SqlitePool) -> Result<Vec<(String, i64)>, sqlx::Error> {
+    let rows = sqlx::query("SELECT riot_id, mvp_adjust FROM players WHERE mvp_adjust != 0")
+        .fetch_all(pool)
+        .await?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push((row.try_get("riot_id")?, row.try_get("mvp_adjust")?));
     }
     Ok(out)
 }
@@ -177,6 +203,17 @@ pub async fn connect(path: &str) -> Result<SqlitePool, sqlx::Error> {
     .try_get("n")?;
     if has_avatar == 0 {
         sqlx::query("ALTER TABLE players ADD COLUMN avatar_url TEXT")
+            .execute(&pool)
+            .await?;
+    }
+    let has_adjust: i64 = sqlx::query(
+        "SELECT COUNT(*) AS n FROM pragma_table_info('players') WHERE name = 'mvp_adjust'",
+    )
+    .fetch_one(&pool)
+    .await?
+    .try_get("n")?;
+    if has_adjust == 0 {
+        sqlx::query("ALTER TABLE players ADD COLUMN mvp_adjust INTEGER NOT NULL DEFAULT 0")
             .execute(&pool)
             .await?;
     }

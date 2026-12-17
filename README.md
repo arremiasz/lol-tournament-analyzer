@@ -145,6 +145,10 @@ Things worth knowing:
 Votes cast through the bot, read from each player's pool in the bot's API. Players with no
 votes are left off. Ties share a rank.
 
+If the bot misses a vote, the owner can add it on the **Players** page under *Extra MVP votes*
+(−20 to 20 per player). The number is added to the bot's count, and it is stored in the tracker,
+not sent to the bot. Set it back to 0 once the bot has the vote itself, or it counts twice.
+
 ### Vs seed
 
 Players start with different MMR, so raw MMR gain is not fair. Vs seed compares each player
