@@ -87,6 +87,60 @@ pub fn parse_rank(input: &str) -> Result<Rank, String> {
     Ok(Rank::Standard(tier, division))
 }
 
+/// Where Grandmaster and Challenger start, as LP above the bottom of Master.
+///
+/// Riot moves these every day (they are the LP of the 700th and 300th best player), so they are
+/// set in the environment instead of being built in: `GRANDMASTER_LP=1416`, `CHALLENGER_LP=2049`.
+/// Master starts at 2800 MMR in this tracker, so Grandmaster starts at 2800 + 1416 = 4216.
+/// Without them everyone at 2800 and above gets the Master crest.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ApexCutoffs {
+    pub grandmaster: Option<i64>,
+    pub challenger: Option<i64>,
+}
+
+/// MMR where Master begins (Diamond I tops out at 2799).
+pub const MASTER_MMR: i64 = 2800;
+
+impl ApexCutoffs {
+    pub fn new(grandmaster: Option<i64>, challenger: Option<i64>) -> Result<Self, String> {
+        for (name, value) in [("GRANDMASTER_LP", grandmaster), ("CHALLENGER_LP", challenger)] {
+            if matches!(value, Some(v) if v <= 0) {
+                return Err(format!("{} must be more than 0", name));
+            }
+        }
+        if let (Some(g), Some(c)) = (grandmaster, challenger) {
+            if c <= g {
+                return Err(format!(
+                    "CHALLENGER_LP ({}) must be higher than GRANDMASTER_LP ({})",
+                    c, g
+                ));
+            }
+        }
+        Ok(Self { grandmaster, challenger })
+    }
+
+    /// The crest name (as Community Dragon calls it) and a label for a starting MMR.
+    pub fn crest_for(&self, mmr: i64) -> (&'static str, String) {
+        const TIERS: [&str; 7] = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond"];
+        const NAMES: [&str; 7] = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Emerald", "Diamond"];
+        const DIVS: [&str; 4] = ["IV", "III", "II", "I"];
+        if mmr >= MASTER_MMR {
+            let lp = mmr - MASTER_MMR;
+            let (key, name) = match (self.grandmaster, self.challenger) {
+                (_, Some(c)) if lp >= c => ("challenger", "Challenger"),
+                (Some(g), _) if lp >= g => ("grandmaster", "Grandmaster"),
+                _ => ("master", "Master"),
+            };
+            return (key, format!("{} {} LP", name, lp));
+        }
+        let m = mmr.max(0);
+        let t = ((m / 400) as usize).min(6);
+        let d = (((m - t as i64 * 400) / 100) as usize).min(3);
+        (TIERS[t], format!("{} {}", NAMES[t], DIVS[d]))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +209,49 @@ mod tests {
         for input in inputs {
             assert!(parse_rank(input).is_err(), "should reject: {:?}", input);
         }
+    }
+
+    #[test]
+    fn without_cutoffs_everyone_in_the_apex_is_master() {
+        let none = ApexCutoffs::default();
+        assert_eq!(none.crest_for(2800).0, "master");
+        assert_eq!(none.crest_for(9000).0, "master");
+    }
+
+    #[test]
+    fn the_cutoffs_are_lp_above_master() {
+        let c = ApexCutoffs::new(Some(1416), Some(2049)).unwrap();
+        assert_eq!(c.crest_for(2800 + 1415).0, "master");
+        assert_eq!(c.crest_for(2800 + 1416).0, "grandmaster");
+        assert_eq!(c.crest_for(2800 + 2048).0, "grandmaster");
+        assert_eq!(c.crest_for(2800 + 2049).0, "challenger");
+        assert_eq!(c.crest_for(2800 + 2049).1, "Challenger 2049 LP");
+    }
+
+    #[test]
+    fn one_cutoff_alone_works() {
+        let only_c = ApexCutoffs::new(None, Some(2000)).unwrap();
+        assert_eq!(only_c.crest_for(2800 + 1999).0, "master");
+        assert_eq!(only_c.crest_for(2800 + 2000).0, "challenger");
+        let only_g = ApexCutoffs::new(Some(1000), None).unwrap();
+        assert_eq!(only_g.crest_for(2800 + 5000).0, "grandmaster");
+    }
+
+    #[test]
+    fn bad_cutoffs_are_refused() {
+        assert!(ApexCutoffs::new(Some(0), None).is_err());
+        assert!(ApexCutoffs::new(Some(-5), Some(10)).is_err());
+        assert!(ApexCutoffs::new(Some(2000), Some(1500)).is_err());
+        assert!(ApexCutoffs::new(Some(1500), Some(1500)).is_err());
+    }
+
+    #[test]
+    fn ordinary_ranks_keep_their_tier_and_division() {
+        let c = ApexCutoffs::default();
+        assert_eq!(c.crest_for(0), ("iron", "Iron IV".to_string()));
+        assert_eq!(c.crest_for(1250), ("gold", "Gold IV".to_string()));
+        assert_eq!(c.crest_for(1450), ("gold", "Gold II".to_string()));
+        assert_eq!(c.crest_for(2799), ("diamond", "Diamond I".to_string()));
+        assert_eq!(c.crest_for(-50).0, "iron");
     }
 }

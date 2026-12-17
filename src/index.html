@@ -357,19 +357,11 @@ function avatar(card, size, fallbackName) {
   }
   return box;
 }
-// ranked mini-crest for the MMR a player started at (400 per tier, 100 per division; 2800+ is apex)
-const TIERS = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond"];
-const DIVS = ["IV", "III", "II", "I"];
-function tierFor(mmr) {
-  if (mmr === null || mmr === undefined) return null;
-  if (mmr >= 2800) return { tier: "master", label: "Master+" };
-  const m = Math.max(0, mmr), t = Math.min(6, Math.floor(m / 400));
-  return { tier: TIERS[t], label: TIERS[t][0].toUpperCase() + TIERS[t].slice(1) + " " + DIVS[Math.min(3, Math.floor((m - t * 400) / 100))] };
-}
+// the ranked mini-crest comes from the server (crest + crest_label), which knows the Grandmaster/Challenger cutoffs
 const CREST_BASE = "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/";
 const crestUrl = {};   // tier -> the address that worked (or "" when neither did), so a tier is only probed once
 function crest(card, size) {
-  const t = card ? tierFor(card.seed_mmr) : null;
+  const t = card && card.crest ? { tier: card.crest, label: card.crest_label } : null;
   if (!t || crestUrl[t.tier] === "") return null;
   // some tiers (emerald, for one) only exist as .svg, so try .png first and fall back to .svg
   const img = el("img", { class: "crest", src: crestUrl[t.tier] || CREST_BASE + t.tier + ".png",
