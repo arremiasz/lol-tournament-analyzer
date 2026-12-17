@@ -19,6 +19,8 @@ pub struct Config {
     pub twitch_client_id: Option<String>,
     pub twitch_client_secret: Option<String>,
     pub twitch_channel: String,
+    /// Where Grandmaster and Challenger start (see `rank::ApexCutoffs`).
+    pub apex: crate::rank::ApexCutoffs,
 }
 
 fn present(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -52,6 +54,16 @@ impl Config {
             }
             None => 0,
         };
+        let lp = |name: &str| -> Result<Option<i64>, String> {
+            match present(&lookup, name) {
+                Some(text) => text
+                    .parse::<i64>()
+                    .map(Some)
+                    .map_err(|_| format!("{} must be a whole number of LP, got {:?}", name, text)),
+                None => Ok(None),
+            }
+        };
+        let apex = crate::rank::ApexCutoffs::new(lp("GRANDMASTER_LP")?, lp("CHALLENGER_LP")?)?;
         Ok(Config {
             database_path: present(&lookup, "DATABASE_PATH")
                 .unwrap_or_else(|| "tracker.db".to_string()),
@@ -70,6 +82,7 @@ impl Config {
             twitch_client_secret: present(&lookup, "TWITCH_CLIENT_SECRET"),
             twitch_channel: present(&lookup, "TWITCH_CHANNEL")
                 .unwrap_or_else(|| "space__spaghetti".to_string()),
+            apex,
         })
     }
 
@@ -185,5 +198,16 @@ mod tests {
                 .check_for_serving()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn apex_cutoffs_come_from_the_environment() {
+        let none = load(&[]).unwrap();
+        assert_eq!(none.apex, crate::rank::ApexCutoffs::default());
+        let set = load(&[("GRANDMASTER_LP", "1416"), ("CHALLENGER_LP", " 2049 ")]).unwrap();
+        assert_eq!(set.apex.grandmaster, Some(1416));
+        assert_eq!(set.apex.challenger, Some(2049));
+        assert!(load(&[("GRANDMASTER_LP", "lots")]).is_err());
+        assert!(load(&[("GRANDMASTER_LP", "2000"), ("CHALLENGER_LP", "1000")]).is_err());
     }
 }

@@ -224,6 +224,7 @@ async fn handle_serve(pool: SqlitePool, config: config::Config) {
         season: config.season,
         since: config.since,
         boards_cache: tokio::sync::Mutex::new(None),
+        apex: config.apex,
         twitch: match (&config.twitch_client_id, &config.twitch_client_secret) {
             (Some(id), Some(secret)) => Some(twitch::TwitchClient::new(
                 id.clone(),

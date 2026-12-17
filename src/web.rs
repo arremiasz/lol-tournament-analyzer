@@ -40,6 +40,8 @@ pub struct AppState {
     pub boards_cache: Mutex<Option<(Instant, Value)>>,
     /// Asks Twitch if the stream is live; None when no developer app is configured.
     pub twitch: Option<crate::twitch::TwitchClient>,
+    /// Grandmaster and Challenger cutoffs, for the rank crests.
+    pub apex: crate::rank::ApexCutoffs,
 }
 
 pub type Shared = Arc<AppState>;
@@ -256,7 +258,13 @@ async fn players(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!(
         cards
             .iter()
-            .map(|c| json!({ "id": c.id, "riot_id": c.riot_id, "avatar_url": c.avatar_url, "seed_mmr": c.seed_mmr }))
+            .map(|c| {
+                let crest = c.seed_mmr.map(|m| state.apex.crest_for(m));
+                json!({
+                    "id": c.id, "riot_id": c.riot_id, "avatar_url": c.avatar_url, "seed_mmr": c.seed_mmr,
+                    "crest": crest.as_ref().map(|(key, _)| key), "crest_label": crest.as_ref().map(|(_, label)| label),
+                })
+            })
             .collect::<Vec<_>>()
     )))
 }
@@ -775,6 +783,7 @@ mod tests {
             since: 0,
             boards_cache: Mutex::new(None),
             twitch: None,
+            apex: crate::rank::ApexCutoffs::default(),
         });
         (dir, state, ids)
     }
@@ -895,6 +904,7 @@ mod tests {
             since: 0,
             boards_cache: Mutex::new(None),
             twitch: None,
+            apex: crate::rank::ApexCutoffs::default(),
         });
         let (status, _) = call(
             &open,
@@ -1503,6 +1513,7 @@ mod tests {
             since: 0,
             boards_cache: Mutex::new(None),
             twitch: None,
+            apex: crate::rank::ApexCutoffs::default(),
         });
         let (status, body) = call(&state, get_req("/api/history")).await;
         assert_eq!(status, StatusCode::OK);

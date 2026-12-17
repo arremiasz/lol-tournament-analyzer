@@ -173,7 +173,21 @@ seeds (and the ranked crests, which come from them) will be wrong.
 
 The small crest by a name comes from the **starting MMR**, using 400 MMR per tier and 100 per
 division: Iron 0, Bronze 400, Silver 800, Gold 1200, Platinum 1600, Emerald 2000, Diamond 2400,
-and 2800+ shows the Master crest. Images are loaded from Community Dragon.
+and 2800+ is Master. Images are loaded from Community Dragon.
+
+Grandmaster and Challenger are set with two variables, because Riot moves them every day (they
+are the LP of the 700th and 300th best player). Both are **LP above the bottom of Master**:
+
+```
+GRANDMASTER_LP=1416    ->  Grandmaster from 2800 + 1416 = 4216 MMR
+CHALLENGER_LP=2049     ->  Challenger  from 2800 + 2049 = 4849 MMR
+```
+
+So a player who started at 5000 MMR (2200 LP) gets the Challenger crest, one at 4300 gets
+Grandmaster, and one at 3000 stays Master. Leave them empty and everyone at 2800+ gets the Master
+crest. CHALLENGER_LP must be higher than GRANDMASTER_LP, or the server will not start. Change the
+values in `.env` and restart the container. The rank you register a player at works the same way:
+`challenger 2100` means 2800 + 2100.
 
 ### The history graph
 
@@ -282,6 +296,7 @@ Everything is set with environment variables, usually in `.env`. Never commit `.
 | `EXTRA_CHAMPIONS` | optional | Comma-separated champions newer than the built-in list. |
 | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | optional | Lets the server ask Twitch if the stream is live (see below). |
 | `TWITCH_CHANNEL` | optional | Channel to embed. Default `space__spaghetti`. |
+| `GRANDMASTER_LP`, `CHALLENGER_LP` | optional | LP above the bottom of Master where Grandmaster and Challenger begin, for the rank crests (see Ranked crests). |
 | `DATABASE_PATH` | optional | SQLite file. In Docker it is `/data/tracker.db`. |
 | `BIND_ADDR` | optional | Address to listen on. In Docker it is `0.0.0.0:3000`. |
 
