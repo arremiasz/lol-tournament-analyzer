@@ -61,6 +61,7 @@ pub fn router(state: Shared) -> Router {
             get(admin_players).post(admin_add_player),
         )
         .route("/api/admin/players/{id}/rename", post(admin_rename_player))
+        .route("/api/admin/players/{id}/mvp-adjust", post(admin_mvp_adjust))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
         .route(
@@ -148,6 +149,35 @@ struct NewPlayer {
 }
 
 #[derive(serde::Deserialize)]
+struct MvpAdjust {
+    adjust: i64,
+}
+
+/// Most votes the owner can add or remove by hand. A season has ~48 games, so this is generous.
+const MAX_MVP_ADJUST: i64 = 20;
+
+/// Adds (or removes) MVP votes by hand, for when the bot missed one. Added to the bot's count.
+async fn admin_mvp_adjust(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<MvpAdjust>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    if !(-MAX_MVP_ADJUST..=MAX_MVP_ADJUST).contains(&body.adjust) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("The adjustment must be between -{} and {}.", MAX_MVP_ADJUST, MAX_MVP_ADJUST),
+        ));
+    }
+    if !db::set_mvp_adjust(&state.pool, id, body.adjust).await? {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such player"));
+    }
+    *state.boards_cache.lock().await = None;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(serde::Deserialize)]
 struct Rename {
     riot_id: String,
 }
@@ -162,7 +192,7 @@ async fn admin_players(
     Ok(Json(json!(
         players
             .iter()
-            .map(|p| json!({ "id": p.id, "riot_id": p.riot_id, "discord_id": p.discord_id, "games": p.games }))
+            .map(|p| json!({ "id": p.id, "riot_id": p.riot_id, "discord_id": p.discord_id, "games": p.games, "mvp_adjust": p.mvp_adjust }))
             .collect::<Vec<_>>()
     )))
 }
@@ -382,6 +412,9 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
     let mut histories = boards::mmr_histories(&state.pool).await?;
     let mut notes: Vec<String> = Vec::new();
     let mut votes: Vec<(String, i64)> = Vec::new();
+    // votes the owner added by hand (the bot missed them); they sit on top of the bot's count
+    let adjustments = db::mvp_adjustments(&state.pool).await?;
+    let adjust_for = |name: &str| adjustments.iter().find(|(n, _)| n == name).map_or(0, |(_, a)| *a);
 
     // live MMR and MVP votes from the bot's player endpoint
     if let (Some(bot), Some(channel)) = (&state.bot, &state.queue_channel) {
@@ -392,7 +425,7 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
             match bot.get_profile(&discord_id).await {
                 Ok(profile) => match profile.pool_for(channel) {
                     Some(pool) => {
-                        votes.push((player.riot_id.clone(), pool.mvp_votes));
+                        votes.push((player.riot_id.clone(), pool.mvp_votes + adjust_for(&player.riot_id)));
                         if let Some(h) = histories.iter_mut().find(|h| h.riot_id == player.riot_id)
                         {
                             h.current = Some(pool.mmr.round() as i64);
@@ -413,6 +446,12 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
         notes.push("The bot is not configured, so the MVP board is empty and vs seed uses match records only.".to_string());
     }
 
+    // anyone with a hand-made adjustment the bot did not report (no bot, or no stats yet)
+    for (name, adjust) in &adjustments {
+        if !votes.iter().any(|(n, _)| n == name) {
+            votes.push((name.clone(), *adjust));
+        }
+    }
     let mvp = boards::mvp_board(&votes);
     let seed_board = boards::vs_seed(&histories);
     let perf_ranks = competition_ranks(&performance, |a, b| {
@@ -964,6 +1003,42 @@ mod tests {
             first["wins"].as_i64().unwrap() + first["losses"].as_i64().unwrap(),
             1
         );
+    }
+
+    #[tokio::test]
+    async fn the_owner_can_add_an_mvp_vote_by_hand() {
+        let (_d, state, ids) = setup().await;
+        let url = format!("/api/admin/players/{}/mvp-adjust", ids[0]);
+        // needs the password
+        assert_eq!(
+            call(&state, post_json(&url, None, json!({"adjust": 1}))).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        // out of range and unknown players are refused
+        assert_eq!(
+            call(&state, post_json(&url, Some(PASSWORD), json!({"adjust": 21}))).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            call(&state, post_json("/api/admin/players/99999/mvp-adjust", Some(PASSWORD), json!({"adjust": 1}))).await.0,
+            StatusCode::NOT_FOUND
+        );
+        // it shows on the MVP board and on the owner's list
+        assert_eq!(
+            call(&state, post_json(&url, Some(PASSWORD), json!({"adjust": 2}))).await.0,
+            StatusCode::OK
+        );
+        let (_, board) = call(&state, get_req("/api/boards")).await;
+        let mvp = board["mvp"].as_array().unwrap();
+        assert_eq!(mvp.len(), 1);
+        assert_eq!(mvp[0]["riot_id"], "Player0#NA1");
+        assert_eq!(mvp[0]["votes"], 2);
+        let (_, list) = call(&state, authed_get("/api/admin/players")).await;
+        assert_eq!(list.as_array().unwrap().iter().find(|p| p["id"] == ids[0]).unwrap()["mvp_adjust"], 2);
+        // setting it back to 0 removes it
+        call(&state, post_json(&url, Some(PASSWORD), json!({"adjust": 0}))).await;
+        let (_, board) = call(&state, get_req("/api/boards")).await;
+        assert!(board["mvp"].as_array().unwrap().is_empty());
     }
 
     #[tokio::test]
