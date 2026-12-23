@@ -149,6 +149,11 @@ If the bot misses a vote, the owner can add it on the **Players** page under *Ex
 (−20 to 20 per player). The number is added to the bot's count, and it is stored in the tracker,
 not sent to the bot. Set it back to 0 once the bot has the vote itself, or it counts twice.
 
+If a player's starting MMR was wrong, the owner can fix it on the **Players** page under *Start → after
+game 1*: the MMR going into their first game and the MMR coming out of it. It changes what the
+tracker stored for that game (the crest, the vs seed start and the MMR graph), never the bot. The page
+warns if the player's second game does not start where the first now ends.
+
 ### Vs seed
 
 Players start with different MMR, so raw MMR gain is not fair. Vs seed compares each player

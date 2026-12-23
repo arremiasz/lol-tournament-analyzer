@@ -970,14 +970,31 @@ async function renderPlayers() {
       } catch (e) { flash("bad", e.message); }
       saveMvp.disabled = false;
     } }, "Save");
-    return el("tr", {}, el("td", {}, name), el("td", { class: "muted", text: p.discord_id || "—" }), el("td", { class: "n", text: p.games }), el("td", {}, save), el("td", {}, el("div", { class: "row" }, mvp, saveMvp)));
+    // the MMR going into and out of their first game: the starting MMR the crest and vs seed use
+    let startCell = el("span", { class: "muted", text: "no games" });
+    if (p.games > 0) {
+      const before = el("input", { type: "number", min: 0, max: 10000, step: 1, value: p.first_before === null ? "" : p.first_before, style: "width:84px", "aria-label": "Starting MMR for " + p.riot_id });
+      const after = el("input", { type: "number", min: 0, max: 10000, step: 1, value: p.first_after === null ? "" : p.first_after, style: "width:84px", "aria-label": "MMR after the first game for " + p.riot_id });
+      const saveStart = el("button", { class: "ghost", onclick: async () => {
+        if (before.value === "" || after.value === "") { flash("bad", "Fill in both numbers."); return; }
+        saveStart.disabled = true;
+        try {
+          const r = await api("/api/admin/players/" + p.id + "/first-game-mmr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ before: parseInt(before.value, 10), after: parseInt(after.value, 10) }) });
+          if (r.mismatch) flash("bad", p.riot_id + ": saved, but their second game starts at " + r.next_game_before + ", not " + after.value + ". Fix that game too if it is wrong.");
+          else flash("good", p.riot_id + ": starting MMR saved (" + before.value + " → " + after.value + " after game 1).");
+        } catch (e) { flash("bad", e.message); }
+        saveStart.disabled = false;
+      } }, "Save");
+      startCell = el("div", { class: "row" }, before, el("span", { class: "muted", text: "→" }), after, saveStart);
+    }
+    return el("tr", {}, el("td", {}, name), el("td", { class: "muted", text: p.discord_id || "—" }), el("td", { class: "n", text: p.games }), el("td", {}, save), el("td", {}, startCell), el("td", {}, el("div", { class: "row" }, mvp, saveMvp)));
   });
   put(view, el("h2", { text: "Players" }),
-    el("p", { class: "muted", text: "Players are added automatically the first time they show up in a bot game, under the name the bot uses. Rename them here, or add somebody ahead of time. If the bot missed an MVP vote, put it in Extra MVP votes: it is added to the bot\u2019s count. Set it back to 0 once the bot has the vote itself, or it counts twice." }),
+    el("p", { class: "muted", text: "Players are added automatically the first time they show up in a bot game, under the name the bot uses. Rename them here, or add somebody ahead of time. If the bot missed an MVP vote, put it in Extra MVP votes: it is added to the bot\u2019s count. Set it back to 0 once the bot has the vote itself, or it counts twice. If a starting MMR is wrong, fix it under Start → after game 1: the first number is what they had going into their first game, the second what they had coming out. This changes the tracker only, never the bot, and the later games should start where this one ends." }),
     el("div", { class: "card" }, el("h3", { text: "Add a player" }), el("div", { class: "row", style: "margin-top:10px" }, riot, disc, rank, add)),
     out,
     players.length ? el("div", { class: "card" }, el("div", { class: "tablewrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Shown as", "Discord ID", "Games", "", "Extra MVP votes"].map((h, i) => el("th", { class: i === 2 ? "n" : "", text: h })))),
+      el("thead", {}, el("tr", {}, ["Shown as", "Discord ID", "Games", "", "Start → after game 1 (MMR)", "Extra MVP votes"].map((h, i) => el("th", { class: i === 2 ? "n" : "", text: h })))),
       el("tbody", {}, rows)))) : msg("info", "Nobody is registered yet. Import games from the bot and players are added automatically."));
 }
 

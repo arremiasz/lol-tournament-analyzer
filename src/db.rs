@@ -44,13 +44,20 @@ pub struct AdminPlayer {
     pub games: i64,
     /// MVP votes the owner added (or took away) by hand, on top of what the bot counts.
     pub mvp_adjust: i64,
+    /// The MMR the player had going into their first game, and coming out of it.
+    pub first_before: Option<i64>,
+    pub first_after: Option<i64>,
 }
 
 pub async fn list_admin_players(pool: &SqlitePool) -> Result<Vec<AdminPlayer>, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT p.id, p.riot_id, p.discord_id,
                 (SELECT COUNT(*) FROM game_players gp WHERE gp.player_id = p.id) AS games,
-                p.mvp_adjust
+                p.mvp_adjust,
+                (SELECT gp.mmr_before FROM game_players gp JOIN games g ON g.id = gp.game_id
+                  WHERE gp.player_id = p.id ORDER BY g.played_at, g.id LIMIT 1) AS first_before,
+                (SELECT gp.mmr_after FROM game_players gp JOIN games g ON g.id = gp.game_id
+                  WHERE gp.player_id = p.id ORDER BY g.played_at, g.id LIMIT 1) AS first_after
          FROM players p ORDER BY p.riot_id COLLATE NOCASE",
     )
     .fetch_all(pool)
@@ -63,9 +70,55 @@ pub async fn list_admin_players(pool: &SqlitePool) -> Result<Vec<AdminPlayer>, s
             discord_id: row.try_get("discord_id")?,
             games: row.try_get("games")?,
             mvp_adjust: row.try_get("mvp_adjust")?,
+            first_before: row.try_get("first_before")?,
+            first_after: row.try_get("first_after")?,
         });
     }
     Ok(out)
+}
+
+/// What `set_first_game_mmr` found.
+#[derive(Debug, PartialEq)]
+pub enum FirstGameFix {
+    /// The player has no games, so there is nothing to fix.
+    NoGames,
+    /// Fixed. `next_before` is the MMR the player's second game starts at, if they have one.
+    Fixed { next_before: Option<i64> },
+}
+
+/// Sets the MMR going into and coming out of a player's first game (the starting MMR that the
+/// crest and the vs seed board use). The bot's live MMR is not touched.
+pub async fn set_first_game_mmr(
+    pool: &SqlitePool,
+    player_id: i64,
+    before: i64,
+    after: i64,
+) -> Result<FirstGameFix, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let games = sqlx::query(
+        "SELECT gp.game_id, gp.mmr_before FROM game_players gp JOIN games g ON g.id = gp.game_id
+         WHERE gp.player_id = ? ORDER BY g.played_at, g.id LIMIT 2",
+    )
+    .bind(player_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let Some(first) = games.first() else {
+        return Ok(FirstGameFix::NoGames);
+    };
+    let first_id: i64 = first.try_get("game_id")?;
+    sqlx::query("UPDATE game_players SET mmr_before = ?, mmr_after = ? WHERE player_id = ? AND game_id = ?")
+        .bind(before)
+        .bind(after)
+        .bind(player_id)
+        .bind(first_id)
+        .execute(&mut *tx)
+        .await?;
+    let next_before = match games.get(1) {
+        Some(row) => row.try_get("mmr_before")?,
+        None => None,
+    };
+    tx.commit().await?;
+    Ok(FirstGameFix::Fixed { next_before })
 }
 
 /// Sets the hand-made MVP vote adjustment for a player. False if there is no such player.
