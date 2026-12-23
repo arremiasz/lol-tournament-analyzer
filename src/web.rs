@@ -65,6 +65,7 @@ pub fn router(state: Shared) -> Router {
         )
         .route("/api/admin/players/{id}/rename", post(admin_rename_player))
         .route("/api/admin/players/{id}/mvp-adjust", post(admin_mvp_adjust))
+        .route("/api/admin/players/{id}/first-game-mmr", post(admin_first_game_mmr))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
         .route(
@@ -181,6 +182,40 @@ async fn admin_mvp_adjust(
 }
 
 #[derive(serde::Deserialize)]
+struct FirstGameMmr {
+    before: i64,
+    after: i64,
+}
+
+/// Fixes the MMR going into and out of a player's first game, which is their starting MMR.
+async fn admin_first_game_mmr(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<FirstGameMmr>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    if !(0..=10_000).contains(&body.before) || !(0..=10_000).contains(&body.after) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "MMR must be a number between 0 and 10000.",
+        ));
+    }
+    match db::set_first_game_mmr(&state.pool, id, body.before, body.after).await? {
+        db::FirstGameFix::NoGames => Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "that player has no games, so there is no starting MMR to fix",
+        )),
+        db::FirstGameFix::Fixed { next_before } => {
+            *state.boards_cache.lock().await = None;
+            // the second game should start where the first one ended; say so if it does not
+            let mismatch = matches!(next_before, Some(n) if n != body.after);
+            Ok(Json(json!({ "ok": true, "next_game_before": next_before, "mismatch": mismatch })))
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
 struct Rename {
     riot_id: String,
 }
@@ -195,7 +230,7 @@ async fn admin_players(
     Ok(Json(json!(
         players
             .iter()
-            .map(|p| json!({ "id": p.id, "riot_id": p.riot_id, "discord_id": p.discord_id, "games": p.games, "mvp_adjust": p.mvp_adjust }))
+            .map(|p| json!({ "id": p.id, "riot_id": p.riot_id, "discord_id": p.discord_id, "games": p.games, "mvp_adjust": p.mvp_adjust, "first_before": p.first_before, "first_after": p.first_after }))
             .collect::<Vec<_>>()
     )))
 }
@@ -1142,6 +1177,63 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1200)).await;
         let (_, fresh) = call(&state, get_req("/api/boards")).await;
         assert_eq!(fresh["mvp"][0]["votes"], 5);
+    }
+
+    #[tokio::test]
+    async fn the_owner_can_fix_a_players_starting_mmr() {
+        let (_d, state, ids) = setup().await;
+        let url = format!("/api/admin/players/{}/first-game-mmr", ids[0]);
+        let body = json!({"before": 2150, "after": 2183});
+        assert_eq!(call(&state, post_json(&url, None, body.clone())).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            call(&state, post_json(&url, Some(PASSWORD), json!({"before": -1, "after": 5}))).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            call(&state, post_json("/api/admin/players/99999/first-game-mmr", Some(PASSWORD), body.clone())).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let (status, answer) = call(&state, post_json(&url, Some(PASSWORD), body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answer["mismatch"], false); // only one game, so nothing to disagree with
+        // the owner's list and the player's crest source both show the new start
+        let (_, list) = call(&state, authed_get("/api/admin/players")).await;
+        let me = list.as_array().unwrap().iter().find(|p| p["id"] == ids[0]).unwrap();
+        assert_eq!((me["first_before"].as_i64(), me["first_after"].as_i64()), (Some(2150), Some(2183)));
+        let (_, players) = call(&state, get_req("/api/players")).await;
+        let card = players.as_array().unwrap().iter().find(|p| p["id"] == ids[0]).unwrap();
+        assert_eq!(card["seed_mmr"], 2150);
+        assert_eq!(card["crest"], "emerald");
+    }
+
+    #[tokio::test]
+    async fn fixing_the_first_game_warns_when_the_second_game_does_not_line_up() {
+        let (_d, state, ids) = setup().await;
+        // a second game that starts where the first game used to end (900)
+        let roles = [Role::Top, Role::Jungle, Role::Mid, Role::Bot, Role::Support];
+        let rows = ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| ImportedRow {
+                player_id: *id,
+                team: if i < 5 { Team::Blue } else { Team::Red },
+                role: roles[i % 5],
+                mmr_before: 900,
+                mmr_after: 950,
+            })
+            .collect();
+        db::import_game(
+            &state.pool,
+            &ImportedGame { bot_game_id: "g2".to_string(), played_at: 1_797_200_000, winning_team: Team::Blue, rows },
+        )
+        .await
+        .unwrap();
+        let url = format!("/api/admin/players/{}/first-game-mmr", ids[0]);
+        let (_, off) = call(&state, post_json(&url, Some(PASSWORD), json!({"before": 800, "after": 860}))).await;
+        assert_eq!(off["mismatch"], true);
+        assert_eq!(off["next_game_before"], 900);
+        let (_, ok) = call(&state, post_json(&url, Some(PASSWORD), json!({"before": 800, "after": 900}))).await;
+        assert_eq!(ok["mismatch"], false);
     }
 
     #[tokio::test]
