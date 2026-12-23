@@ -154,6 +154,14 @@ pub struct BotClient {
 }
 
 impl BotClient {
+    /// Same client against another address (the tests use a local fake bot).
+    #[cfg(test)]
+    pub fn with_base_url(token: String, guild_id: String, base_url: String) -> Self {
+        let mut client = Self::new(token, guild_id);
+        client.base_url = base_url;
+        client
+    }
+
     pub fn new(token: String, guild_id: String) -> Self {
         Self {
             http: reqwest::Client::new(),

@@ -21,6 +21,7 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use sqlx::sqlite::SqlitePool;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
@@ -406,16 +407,41 @@ async fn live_route(State(state): State<Shared>) -> Json<Value> {
     }
 }
 
+/// How many bot requests run at once when the boards are rebuilt.
+const BOT_PARALLEL: usize = 8;
+/// A board older than this is rebuilt before answering. Younger than this but past BOARD_CACHE it
+/// is served at once while a fresh one is built behind it, so a visitor never waits for the bot.
+const BOARD_STALE_OK: Duration = Duration::from_secs(15 * 60);
+static REFRESHING: AtomicBool = AtomicBool::new(false);
+
 async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    {
-        let cache = state.boards_cache.lock().await;
-        if let Some((at, value)) = cache.as_ref() {
-            if at.elapsed() < BOARD_CACHE {
-                return Ok(Json(value.clone()));
+    let mut cache = state.boards_cache.lock().await;
+    if let Some((at, value)) = cache.as_ref() {
+        let age = at.elapsed();
+        if age < BOARD_CACHE {
+            return Ok(Json(value.clone()));
+        }
+        if age < BOARD_STALE_OK {
+            let answer = value.clone();
+            if !REFRESHING.swap(true, Ordering::SeqCst) {
+                let background = state.clone();
+                tokio::spawn(async move {
+                    if let Ok(fresh) = compute_boards(background.clone()).await {
+                        *background.boards_cache.lock().await = Some((Instant::now(), fresh));
+                    }
+                    REFRESHING.store(false, Ordering::SeqCst);
+                });
             }
+            return Ok(Json(answer));
         }
     }
+    // nothing usable: build it now, holding the lock so visitors who arrive meanwhile share the result
+    let value = compute_boards(state.clone()).await?;
+    *cache = Some((Instant::now(), value.clone()));
+    Ok(Json(value))
+}
 
+async fn compute_boards(state: Shared) -> Result<Value, ApiError> {
     let performance = boards::performance(&boards::performance_rows(&state.pool).await?);
     let mut histories = boards::mmr_histories(&state.pool).await?;
     let mut notes: Vec<String> = Vec::new();
@@ -425,12 +451,34 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
     let adjust_for = |name: &str| adjustments.iter().find(|(n, _)| n == name).map_or(0, |(_, a)| *a);
 
     // live MMR and MVP votes from the bot's player endpoint
-    if let (Some(bot), Some(channel)) = (&state.bot, &state.queue_channel) {
+    if let (Some(_), Some(channel)) = (&state.bot, &state.queue_channel) {
+        // one request per player, several at a time (one after another this took seconds)
+        let limit = Arc::new(tokio::sync::Semaphore::new(BOT_PARALLEL));
+        let mut asking = tokio::task::JoinSet::new();
         for player in db::list_players(&state.pool).await? {
-            let Some(discord_id) = player.discord_id else {
+            let Some(discord_id) = player.discord_id.clone() else {
                 continue;
             };
-            match bot.get_profile(&discord_id).await {
+            let (state, limit) = (state.clone(), limit.clone());
+            asking.spawn(async move {
+                let _turn = limit.acquire_owned().await;
+                let answer = match &state.bot {
+                    Some(bot) => bot.get_profile(&discord_id).await,
+                    None => Err(crate::bot::BotError::Parse("no bot".to_string())),
+                };
+                (player, answer)
+            });
+        }
+        let mut answers = Vec::new();
+        while let Some(done) = asking.join_next().await {
+            if let Ok(pair) = done {
+                answers.push(pair);
+            }
+        }
+        // the order the players answered in does not matter; show them the way the list has them
+        answers.sort_by_key(|(player, _)| player.id);
+        for (player, answer) in answers {
+            match answer {
                 Ok(profile) => match profile.pool_for(channel) {
                     Some(pool) => {
                         votes.push((player.riot_id.clone(), pool.mvp_votes + adjust_for(&player.riot_id)));
@@ -476,8 +524,7 @@ async fn boards_route(State(state): State<Shared>) -> Result<Json<Value>, ApiErr
         "vs_seed": seed_board.iter().zip(seed_ranks).map(|(e, r)| vs_seed_json(e, r)).collect::<Vec<_>>(),
         "notes": notes,
     });
-    *state.boards_cache.lock().await = Some((Instant::now(), value.clone()));
-    Ok(Json(value))
+    Ok(value)
 }
 
 // ---------- writing ----------
@@ -1013,6 +1060,88 @@ mod tests {
             first["wins"].as_i64().unwrap() + first["losses"].as_i64().unwrap(),
             1
         );
+    }
+
+    /// A fake bot whose player endpoint takes `delay` to answer, with the profile's mvp_votes taken
+    /// from `votes` (so a test can tell an old answer from a new one).
+    async fn slow_bot(delay: Duration, votes: Arc<std::sync::atomic::AtomicI64>) -> String {
+        use axum::{extract::State as St, routing::get};
+        async fn profile(St((delay, votes)): St<(Duration, Arc<std::sync::atomic::AtomicI64>)>) -> axum::Json<Value> {
+            tokio::time::sleep(delay).await;
+            axum::Json(json!({
+                "discord_id": "1", "name": "x",
+                "pools": [{"game": "lol", "queue_channel_id": "chan", "is_unique": true, "wins": 1, "losses": 1,
+                           "total_games": 2, "mvp_votes": votes.load(Ordering::SeqCst), "mmr": 1500.0, "rank": 1}],
+                "games": []
+            }))
+        }
+        let app = axum::Router::new()
+            .route("/guilds/{guild}/players/{id}", get(profile))
+            .with_state((delay, votes));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{}", addr)
+    }
+
+    async fn state_with_bot(base: String, players: usize) -> (TempDir, Shared) {
+        let dir = TempDir::new().unwrap();
+        let pool = db::connect(dir.path().join("t.db").to_str().unwrap()).await.unwrap();
+        for i in 0..players {
+            db::add_player(&pool, &format!("P{}#NA1", i), None, Some(&format!("{}", 1000 + i)))
+                .await
+                .unwrap();
+        }
+        let state = Arc::new(AppState {
+            pool,
+            password: PASSWORD.to_string(),
+            vision: None,
+            bot: Some(crate::bot::BotClient::with_base_url("t".into(), "guild".into(), base)),
+            queue_channel: Some("chan".to_string()),
+            season: None,
+            since: 0,
+            boards_cache: Mutex::new(None),
+            twitch: None,
+            apex: crate::rank::ApexCutoffs::default(),
+        });
+        (dir, state)
+    }
+
+    #[tokio::test]
+    async fn the_boards_do_not_ask_the_bot_one_player_at_a_time() {
+        let votes = Arc::new(std::sync::atomic::AtomicI64::new(1));
+        let base = slow_bot(Duration::from_millis(200), votes).await;
+        let (_d, state) = state_with_bot(base, 24).await;
+        let started = Instant::now();
+        let (status, body) = call(&state, get_req("/api/boards")).await;
+        let took = started.elapsed();
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["mvp"].as_array().unwrap().len(), 24);
+        // one after another this is 24 x 200 ms = 4.8 s; eight at a time it is about 0.6 s
+        assert!(took < Duration::from_millis(2000), "took {:?}", took);
+    }
+
+    #[tokio::test]
+    async fn an_old_board_is_served_at_once_and_refreshed_behind_the_visitor() {
+        let votes = Arc::new(std::sync::atomic::AtomicI64::new(1));
+        let base = slow_bot(Duration::from_millis(300), votes.clone()).await;
+        let (_d, state) = state_with_bot(base, 4).await;
+        call(&state, get_req("/api/boards")).await;
+        // pretend the cached board is two minutes old, and the bot now has more votes
+        {
+            let mut cache = state.boards_cache.lock().await;
+            let (_, value) = cache.take().unwrap();
+            *cache = Some((Instant::now() - Duration::from_secs(120), value));
+        }
+        votes.store(5, Ordering::SeqCst);
+        let started = Instant::now();
+        let (_, old) = call(&state, get_req("/api/boards")).await;
+        assert!(started.elapsed() < Duration::from_millis(250), "waited for the bot");
+        assert_eq!(old["mvp"][0]["votes"], 1);
+        // a moment later the new numbers are there
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        let (_, fresh) = call(&state, get_req("/api/boards")).await;
+        assert_eq!(fresh["mvp"][0]["votes"], 5);
     }
 
     #[tokio::test]
