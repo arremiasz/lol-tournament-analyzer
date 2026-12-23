@@ -659,6 +659,102 @@ pub async fn game_roster(
     Ok(Some(roster))
 }
 
+/// Why `set_game_roles` refused.
+#[derive(Debug, PartialEq)]
+pub enum RolesError {
+    NoSuchGame,
+    /// A message for the owner: unknown player, unknown role, or a team without each role once.
+    Invalid(String),
+}
+
+const ROLES: [&str; 5] = ["Top", "Jungle", "Mid", "Bot", "Support"];
+
+/// Changes who played which role in a game (the bot's roles are wrong when players swapped).
+/// `roles` must name all ten players, and each team must end up with each role exactly once.
+/// Everything else about the rows (champion, kills, MMR…) stays as it is.
+pub async fn set_game_roles(
+    pool: &SqlitePool,
+    bot_game_id: &str,
+    roles: &[(i64, String)],
+) -> Result<Result<(), RolesError>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let Some(game) = sqlx::query("SELECT id FROM games WHERE bot_game_id = ?")
+        .bind(bot_game_id)
+        .fetch_optional(&mut *tx)
+        .await?
+    else {
+        return Ok(Err(RolesError::NoSuchGame));
+    };
+    let game_id: i64 = game.try_get("id")?;
+    let rows = sqlx::query(
+        "SELECT player_id, team, champion, kills, deaths, assists, gold, mmr_before, mmr_after
+         FROM game_players WHERE game_id = ?",
+    )
+    .bind(game_id)
+    .fetch_all(&mut *tx)
+    .await?;
+
+    let mut wanted = std::collections::HashMap::new();
+    for (player, role) in roles {
+        if !ROLES.contains(&role.as_str()) {
+            return Ok(Err(RolesError::Invalid(format!("{:?} is not a role", role))));
+        }
+        if wanted.insert(*player, role.clone()).is_some() {
+            return Ok(Err(RolesError::Invalid("a player is listed twice".to_string())));
+        }
+    }
+    if wanted.len() != rows.len() || !rows.iter().all(|r| wanted.contains_key(&r.get::<i64, _>("player_id"))) {
+        return Ok(Err(RolesError::Invalid(
+            "give a role for each of the ten players in this game".to_string(),
+        )));
+    }
+    for team in ["Blue", "Red"] {
+        let mut seen: Vec<&String> = rows
+            .iter()
+            .filter(|r| r.get::<String, _>("team") == team)
+            .map(|r| &wanted[&r.get::<i64, _>("player_id")])
+            .collect();
+        seen.sort();
+        seen.dedup();
+        if seen.len() != ROLES.len() {
+            return Ok(Err(RolesError::Invalid(format!(
+                "{} needs each of the five roles exactly once",
+                team
+            ))));
+        }
+    }
+
+    // two teammates swapping roles would clash with the one-role-per-team rule for a moment,
+    // so the rows are taken out and put back with the new roles inside one transaction
+    sqlx::query("DELETE FROM game_players WHERE game_id = ?")
+        .bind(game_id)
+        .execute(&mut *tx)
+        .await?;
+    for row in &rows {
+        let player: i64 = row.try_get("player_id")?;
+        sqlx::query(
+            "INSERT INTO game_players
+                (game_id, player_id, team, role, champion, kills, deaths, assists, gold, mmr_before, mmr_after)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(game_id)
+        .bind(player)
+        .bind(row.try_get::<String, _>("team")?)
+        .bind(&wanted[&player])
+        .bind(row.try_get::<Option<String>, _>("champion")?)
+        .bind(row.try_get::<Option<i64>, _>("kills")?)
+        .bind(row.try_get::<Option<i64>, _>("deaths")?)
+        .bind(row.try_get::<Option<i64>, _>("assists")?)
+        .bind(row.try_get::<Option<i64>, _>("gold")?)
+        .bind(row.try_get::<Option<i64>, _>("mmr_before")?)
+        .bind(row.try_get::<Option<i64>, _>("mmr_after")?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Ok(()))
+}
+
 #[derive(Debug, PartialEq)]
 pub struct PlayerStats {
     pub riot_id: String,

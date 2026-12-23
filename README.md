@@ -278,6 +278,13 @@ Champion names are normalised: case, spaces and punctuation are ignored (`kai sa
 rejected with a "Did you mean …?" suggestion. For a champion newer than this version, set
 `EXTRA_CHAMPIONS`.
 
+### Fixing roles after a swap
+
+The bot lists the role each player queued as. If players swapped in the game, open the game's review
+page and expand **Roles** at the top. Pick each player's real role (each team needs all five exactly
+once, and the page stops you otherwise) and press **Save roles**. Their kills, champion and MMR stay
+with them. Roles matter for the performance board, which compares each player with others in the same role.
+
 ### Correcting numbers
 
 Edit them on the game's review page. The database can also be edited directly (it is a SQLite

@@ -65,6 +65,7 @@ pub fn router(state: Shared) -> Router {
         )
         .route("/api/admin/players/{id}/rename", post(admin_rename_player))
         .route("/api/admin/players/{id}/mvp-adjust", post(admin_mvp_adjust))
+        .route("/api/admin/games/{bot_game_id}/roles", post(admin_game_roles))
         .route("/api/admin/players/{id}/first-game-mmr", post(admin_first_game_mmr))
         .route("/api/games/{bot_game_id}/roster", get(roster))
         .route("/api/import", post(import))
@@ -212,6 +213,36 @@ async fn admin_first_game_mmr(
             let mismatch = matches!(next_before, Some(n) if n != body.after);
             Ok(Json(json!({ "ok": true, "next_game_before": next_before, "mismatch": mismatch })))
         }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct RoleChoice {
+    player_id: i64,
+    role: String,
+}
+
+#[derive(serde::Deserialize)]
+struct GameRoles {
+    roles: Vec<RoleChoice>,
+}
+
+/// Changes who played which role in a game, for when players swapped and the bot has it wrong.
+async fn admin_game_roles(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Path(bot_game_id): Path<String>,
+    Json(body): Json<GameRoles>,
+) -> Result<Json<Value>, ApiError> {
+    authorize(&state, &headers)?;
+    let roles: Vec<(i64, String)> = body.roles.into_iter().map(|c| (c.player_id, c.role)).collect();
+    match db::set_game_roles(&state.pool, &bot_game_id, &roles).await? {
+        Ok(()) => {
+            *state.boards_cache.lock().await = None;
+            Ok(Json(json!({ "ok": true })))
+        }
+        Err(db::RolesError::NoSuchGame) => Err(ApiError::new(StatusCode::NOT_FOUND, "no such game")),
+        Err(db::RolesError::Invalid(why)) => Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, why)),
     }
 }
 
@@ -1234,6 +1265,50 @@ mod tests {
         assert_eq!(off["next_game_before"], 900);
         let (_, ok) = call(&state, post_json(&url, Some(PASSWORD), json!({"before": 800, "after": 900}))).await;
         assert_eq!(ok["mismatch"], false);
+    }
+
+    #[tokio::test]
+    async fn the_owner_can_swap_roles_in_a_game() {
+        let (_d, state, ids) = setup().await;
+        let (_, roster) = call(&state, get_req("/api/games/g1/roster")).await;
+        let roster = roster.as_array().unwrap().clone();
+        let role_of = |id: i64| roster.iter().find(|r| r["player_id"] == id).unwrap()["role"].as_str().unwrap().to_string();
+        let (a, b) = (ids[0], ids[1]); // both on blue (the first five)
+        let all = |swap: bool| -> Value {
+            let list: Vec<Value> = ids
+                .iter()
+                .map(|id| {
+                    let role = if swap && *id == a { role_of(b) } else if swap && *id == b { role_of(a) } else { role_of(*id) };
+                    json!({"player_id": id, "role": role})
+                })
+                .collect();
+            json!({ "roles": list })
+        };
+        let url = "/api/admin/games/g1/roles";
+        assert_eq!(call(&state, post_json(url, None, all(true))).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(call(&state, post_json("/api/admin/games/nope/roles", Some(PASSWORD), all(true))).await.0, StatusCode::NOT_FOUND);
+        // a swap goes through, and the numbers on each row stay with the player
+        let (before_a, before_b) = (role_of(a), role_of(b));
+        let (status, _) = call(&state, post_json(url, Some(PASSWORD), all(true))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, after) = call(&state, get_req("/api/games/g1/roster")).await;
+        let after = after.as_array().unwrap();
+        let now = |id: i64| after.iter().find(|r| r["player_id"] == id).unwrap()["role"].as_str().unwrap().to_string();
+        assert_eq!((now(a), now(b)), (before_b, before_a));
+        assert_eq!(after.len(), 10);
+        // two players given the same role on one team is refused, and nothing changes
+        let mut bad = all(false);
+        bad["roles"][0]["role"] = bad["roles"][1]["role"].clone();
+        assert_eq!(call(&state, post_json(url, Some(PASSWORD), bad)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        let (_, same) = call(&state, get_req("/api/games/g1/roster")).await;
+        assert_eq!(same.as_array().unwrap().iter().find(|r| r["player_id"] == a).unwrap()["role"], now(a));
+        // an unknown role, and a missing player, are refused
+        let mut odd = all(false);
+        odd["roles"][0]["role"] = json!("Carry");
+        assert_eq!(call(&state, post_json(url, Some(PASSWORD), odd)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        let mut short = all(false);
+        short["roles"].as_array_mut().unwrap().pop();
+        assert_eq!(call(&state, post_json(url, Some(PASSWORD), short)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[tokio::test]

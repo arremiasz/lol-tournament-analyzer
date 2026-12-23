@@ -1255,9 +1255,45 @@ async function renderReview(gameId) {
     }));
   }
   buildForm();
+  // who played which role: the bot only knows what they queued as, so swaps are fixed here
+  const ROLE_NAMES = ["Top", "Jungle", "Mid", "Bot", "Support"];
+  const roleCard = (() => {
+    const picks = roster.map(r => ({ r, sel: el("select", { "aria-label": "Role for " + r.riot_id }, ...ROLE_NAMES.map(n => el("option", { value: n, selected: n === r.role, text: n }))) }));
+    const note = el("p", { class: "muted" });
+    const save = el("button", { onclick: async () => {
+      if (note.dataset.bad) { flash("bad", "Each team needs every role once."); return; }
+      save.disabled = true;
+      try {
+        await api("/api/admin/games/" + encodeURIComponent(gameId) + "/roles", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ roles: picks.map(p => ({ player_id: p.r.player_id, role: p.sel.value })) }) });
+        flash("good", "Roles saved.");
+        route();
+      } catch (e) { flash("bad", e.message); save.disabled = false; }
+    } }, "Save roles");
+    const check = () => {
+      let bad = false;
+      for (const side of ["Blue", "Red"]) {
+        const chosen = picks.filter(p => p.r.team === side).map(p => p.sel.value);
+        for (const p of picks.filter(p => p.r.team === side)) {
+          const dup = chosen.filter(v => v === p.sel.value).length > 1;
+          p.sel.style.outline = dup ? "2px solid var(--bad, #f03238)" : "";
+          if (dup) bad = true;
+        }
+      }
+      if (bad) note.dataset.bad = "1"; else delete note.dataset.bad;
+      note.textContent = bad ? "Each team needs every role exactly once." : "";
+      save.disabled = bad;
+    };
+    picks.forEach(p => p.sel.addEventListener("change", check));
+    const column = side => el("div", {}, el("h4", { text: side + " side" }),
+      ...picks.filter(p => p.r.team === side).map(p => el("div", { class: "row", style: "margin:6px 0" }, p.sel, el("span", { text: shortName(p.r.riot_id) }))));
+    return el("details", { class: "card" }, el("summary", { text: "Roles: change who played what (for swaps)" }),
+      el("p", { class: "muted", text: "The bot lists the role each player queued as. If two players swapped, switch them here. This changes the performance board (it compares players with others in the same role) and nothing in the bot." }),
+      el("div", { class: "row", style: "gap:48px;align-items:flex-start" }, column("Blue"), column("Red")), note, save);
+  })();
   put(view, 
     el("div", { class: "row spread" }, el("h2", {}, (game.has_stats ? "Edit stats · " : "Add stats · ") + fmtDate(game.played_at || 0)),
       el("button", { class: "ghost", onclick: () => fileInput.click() }, "Choose another screenshot")),
+    roleCard,
     game.has_stats ? msg("info", "Showing the saved stats. Change what is wrong and confirm. A new screenshot replaces the whole table.") : null,
     status, fileInput,
     el("div", { class: "review" }, el("div", { class: "shot card" }, shotBox), el("div", {}, formHost)));
